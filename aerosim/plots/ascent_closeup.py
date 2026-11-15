@@ -164,11 +164,12 @@ html,body{height:100%}body{display:flex;flex-direction:column}
 grid-template-rows:minmax(0,1fr) auto}
 #scene{position:relative;min-height:0;overflow:hidden;background:#000}#scene canvas{display:block}
 #hud{position:absolute;left:20px;top:16px;pointer-events:none;max-width:62%;color:#fff;
-text-shadow:0 1px 4px #000}
+text-shadow:0 1px 3px #000;background:rgba(10,14,22,.62);backdrop-filter:blur(6px);
+border-radius:8px;padding:9px 14px}
 #hud h1{margin:0;font-size:20px;font-weight:600}#hud p{margin:2px 0 0;font-size:13px;opacity:.85}
 #hud .cgcp i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 5px 0 12px}
 #hud .cgcp i:first-child{margin-left:0}
-#layer{position:absolute;left:20px;top:104px;max-width:430px;pointer-events:none;color:#fff;
+#layer{position:absolute;left:20px;top:122px;max-width:430px;pointer-events:none;color:#fff;
 background:rgba(10,14,22,.55);border-left:4px solid #6fa8dc;border-radius:6px;padding:8px 12px;
 font-size:12.5px;line-height:1.45;text-shadow:0 1px 2px #000}
 #layer b{display:block;font-size:15px;margin-bottom:2px}
@@ -176,12 +177,17 @@ font-size:12.5px;line-height:1.45;text-shadow:0 1px 2px #000}
 font-weight:600;text-shadow:0 2px 8px #000;opacity:0;transition:opacity .4s;pointer-events:none;
 white-space:nowrap}
 #clock{position:absolute;left:20px;bottom:30px;color:#fff;font:600 28px/1 var(--mono);
-pointer-events:none;text-shadow:0 1px 4px #000;font-variant-numeric:tabular-nums}
+pointer-events:none;text-shadow:0 1px 4px #000;font-variant-numeric:tabular-nums;
+background:rgba(10,14,22,.62);backdrop-filter:blur(6px);border-radius:8px;padding:8px 14px}
 #clock small{display:block;font:500 12px/1.6 var(--font);opacity:.85}
 #gauges{position:absolute;right:16px;top:16px;display:grid;grid-template-columns:repeat(2,auto);
 gap:2px 14px;color:#fff;text-shadow:0 1px 3px #000;font-variant-numeric:tabular-nums;
+background:rgba(10,14,22,.62);backdrop-filter:blur(6px);border-radius:8px;padding:9px 14px;
 pointer-events:none;text-align:right}
 #gauges div{font:600 18px/1.1 var(--mono)}
+#vec3d{height:340px;border:1px solid var(--grid);border-radius:6px;margin:4px 0 2px;cursor:grab}#vec3d canvas{display:block}
+.vread{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 10px;margin:6px 0;font-variant-numeric:tabular-nums}
+.vread b{display:block;font:600 14px/1.2 var(--mono);color:var(--ink)}.vread span{font-size:11px;color:var(--muted)}.vread i{font-style:normal;color:var(--ink2)}
 #traj3d{height:300px;border:1px solid var(--grid);border-radius:6px;margin:4px 0 2px;cursor:grab}#traj3d canvas{display:block}
 #gauges span{display:block;font:500 10.5px/1.3 var(--font);opacity:.8}
 #side{grid-row:1/3;grid-column:2;overflow-y:auto;background:var(--surface);
@@ -449,6 +455,8 @@ if (D.stability) CH.push(
   {id: "c-g", series: [["gimbal_per_aoa", "gimbal per degree of AoA", 1]], unit: "deg/deg"});
 else document.getElementById("stab").remove();
 if (D.six) {
+  if (F.lxE) CH.push({id: "c-att", series: [["pit", "pitch θ", 1], ["gam", "flight path γ", 1], ["yaw", "yaw ψ", 1], ["rol", "roll φ", 1]], unit: "deg"},
+                     {id: "c-vel", series: [["vx", "ẋ east", 1], ["vy", "ẏ north", 1], ["vz", "ż up", 1]], unit: "m/s"});
   CH.push({id: "c-a", series: [["alpha_total", "total", 1], ["alpha", "pitch plane", 1], ["beta", "yaw plane", 1]], unit: "deg"},
           {id: "c-w", series: [["wind_speed", "wind speed", 1]], unit: "m/s"},
           {id: "c-qa", series: [["q_alpha", "q·α", 1]], unit: "kPa·deg"},
@@ -589,6 +597,119 @@ const traj3d = D.six ? (() => {
   }};
 })() : null;
 
+// ---------- flight vectors at the vehicle (6-DOF): local level frame x east, y north, z up ----------
+const vec3d = D.six && F.lxE ? (() => {
+  const box = document.getElementById("vec3d"), rd = document.getElementById("vec-read");
+  const r3 = new THREE.WebGLRenderer({antialias: true, alpha: true}); r3.setPixelRatio(Math.min(devicePixelRatio, 2)); box.append(r3.domElement);
+  const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(34, 1, 0.05, 100), ctl = new OrbitControls(cam, r3.domElement);
+  ctl.enableDamping = true; ctl.minDistance = 2; ctl.maxDistance = 20; ctl.target.set(0, 0.7, 0.0);
+  sc.add(new THREE.HemisphereLight(0xffffff, 0x555555, 2.2)); const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(2, 3, 2); sc.add(sun);
+  const V = (e, n, u) => new THREE.Vector3(e, u, -n), col = c => new THREE.Color(c);
+  const cV = TK.series[1], cB = TK.series[0], cA = TK.series[2], cG = TK.ink2;
+  const RA = 2.4, RB = 1.9, RV = 2.2;                 // axis, body axis and velocity lengths (scene units)
+  // horizon: polar grid in the local level plane, and the x / y / z axes
+  const pg = new THREE.PolarGridHelper(RA, 12, 4, 64, col(TK.grid), col(TK.grid)); sc.add(pg);
+  const label = (text, color, h = 0.22) => { const cv = document.createElement("canvas"), g = cv.getContext("2d");
+    cv.width = 512; cv.height = 96; const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: tex, transparent: true, depthTest: false}));
+    sp.scale.set(h * 512 / 96, h, 1); sp.renderOrder = 10; sp.center.set(0.5, 0.5);
+    sp.set = s => { if (s === sp.userData.s) return; sp.userData.s = s; g.clearRect(0, 0, 512, 96);
+      g.font = "500 56px system-ui, -apple-system, Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.lineWidth = 10; g.strokeStyle = TK.surface || "#000"; g.globalAlpha = 0.55; g.strokeText(s, 256, 48); g.globalAlpha = 1;
+      g.fillStyle = color; g.fillText(s, 256, 48); tex.needsUpdate = true; };
+    sp.set(text); sc.add(sp); return sp; };
+  for (const [d, name] of [[V(1, 0, 0), "x E"], [V(0, 1, 0), "y N"], [V(0, 0, 1), "z up"]]) {
+    sc.add(new THREE.ArrowHelper(d, new THREE.Vector3(), RA, col(cG).getHex(), 0.12, 0.06));
+    label(name, cG, 0.2).position.copy(d).multiplyScalar(RA + 0.18); }
+  // the vehicle: body, nose, nozzle, and a marker on the body +y side so roll shows
+  const model = new THREE.Group(), mat = new THREE.MeshStandardMaterial({color: 0xe8e8e8, roughness: 0.5});
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 1.5, 24), mat); body.position.y = -0.1;
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.35, 24), mat); nose.position.y = 0.825;
+  const noz = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.16, 16, 1, true), new THREE.MeshStandardMaterial({color: 0x555555, side: THREE.DoubleSide}));
+  noz.position.y = -0.9; noz.rotation.x = Math.PI;
+  const mk = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.32, 0.03), new THREE.MeshStandardMaterial({color: col(cB)})); mk.position.set(0.14, -0.5, 0);
+  model.add(body, nose, noz, mk); sc.add(model);
+  // vectors
+  const arrow = (c, len = 1) => { const a = new THREE.ArrowHelper(UP, new THREE.Vector3(), len, col(c).getHex(), 0.16, 0.08); sc.add(a); return a; };
+  const aB = arrow(cB), aV = arrow(cV), aA = arrow(cA), aY = arrow(cB);
+  const comp = [0, 1, 2].map(() => { const a = arrow(cV); a.line.material.transparent = a.cone.material.transparent = true;
+    a.line.material.opacity = a.cone.material.opacity = 0.55; return a; });
+  const dyn = (c, o = 1, dashed = false, n = 2) => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(3 * n), 3));
+    const m = dashed ? new THREE.LineDashedMaterial({color: col(c), transparent: true, opacity: o, dashSize: 0.06, gapSize: 0.05})
+                     : new THREE.LineBasicMaterial({color: col(c), transparent: true, opacity: o});
+    const l = new THREE.Line(g, m); l.frustumCulled = false; sc.add(l);
+    l.put = pts => { const p = g.attributes.position; pts.forEach((q, k) => p.setXYZ(k, q.x, q.y, q.z)); p.needsUpdate = true; g.setDrawRange(0, pts.length);
+      if (dashed) l.computeLineDistances(); l.visible = pts.length > 1; }; return l; };
+  const NA = 33;
+  const arc = (c) => dyn(c, 1, false, NA);
+  const arcPts = (u, w, R) => { const out = [], q = new THREE.Quaternion(), q1 = new THREE.Quaternion().setFromUnitVectors(u, w);
+    for (let k = 0; k < NA; k++) out.push(u.clone().applyQuaternion(q.slerpQuaternions(new THREE.Quaternion(), q1, k / (NA - 1))).multiplyScalar(R)); return out; };
+  const kG = arc(cV), kA = arc(cA), kT = arc(cB), kP = arc(cB);
+  const hB = dyn(cB, 0.7, true), hV = dyn(cV, 0.7, true), dV = dyn(cV, 0.5, true, 4);
+  const lB = label("x_b", cB), lV = label("v", cV), lA = label("v_air", cA), lY = label("y_b", cB, 0.17);
+  const lG = label("γ", cV), lAl = label("α", cA), lT = label("θ", cB), lP = label("ψ", cB);
+  const lC = [0, 1, 2].map(() => label("", cV, 0.17));
+  // history: where the nose and the velocity have pointed so far
+  const nT = F.lxE.length, unit = (a, b, c) => { const v = V(a, b, c); const L = v.length(); return L > 1e-9 ? v.divideScalar(L) : v; };
+  const nosePath = Array.from({length: nT}, (_, i) => unit(F.lxE[i], F.lxN[i], F.lxU[i]).multiplyScalar(RB));
+  const velPath = Array.from({length: nT}, (_, i) => unit(F.vx[i], F.vy[i], F.vz[i]).multiplyScalar(RV));
+  const trail = (pts, c) => { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color: col(c), transparent: true, opacity: 0.35})); sc.add(l); return l; };
+  const tB = trail(nosePath, cB), tV = trail(velPath, cV);
+  // camera: from the side of the launch heading, a little above
+  const ps = F.yaw[F.yaw.length - 1] * rad, hd = V(Math.sin(ps), Math.cos(ps), 0), sd = new THREE.Vector3().crossVectors(hd, UP);
+  cam.position.copy(sd).multiplyScalar(-7.2).addScaledVector(hd, 2.0).addScaledVector(UP, 3.6);
+  function resize3() { const w = box.clientWidth, h = box.clientHeight; r3.setSize(w, h, false); r3.domElement.style.width = w + "px"; r3.domElement.style.height = h + "px"; cam.aspect = w / h; cam.updateProjectionMatrix(); }
+  addEventListener("resize", resize3); resize3();
+  legend(document.getElementById("lg-vec"), [{name: "body axis x_b / attitude θ ψ", color: cB}, {name: "velocity v, γ", color: cV}, {name: "airflow, α", color: cA}]);
+  const deg = x => x == null ? "–" : x.toFixed(1) + "°", sgn = x => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(0);
+  const wrap = a => ((a % 360) + 360) % 360;
+  const R = [["α", "angle of attack"], ["γ", "flight-path angle"], ["|v|", "speed, m/s"], ["ẋ", "east, m/s"], ["ẏ", "north, m/s"],
+             ["ż", "up, m/s"], ["θ", "pitch"], ["ψ", "yaw (heading)"], ["φ", "roll"]];
+  rd.innerHTML = R.map(([k, l]) => `<div><b>–</b><span><i>${k}</i> ${l}</span></div>`).join("");
+  const cells = [...rd.querySelectorAll("b")];
+  const horiz = v => { const h = v.clone(); h.y = 0; return h; };
+  return {update(t) {
+    const s = sample(t);
+    model.visible = s.lxE != null; if (!model.visible) { ctl.update(); r3.render(sc, cam); return; }
+    const bx = unit(s.lxE, s.lxN, s.lxU), by = unit(s.lyE, s.lyN, s.lyU), ai = unit(s.laE, s.laN, s.laU);
+    const bz = new THREE.Vector3().crossVectors(by, bx);   // model frame: x = body y, y = nose, z = x cross y
+    model.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(by, bx, bz));
+    const vel = V(s.vx, s.vy, s.vz), sp = vel.length(), vh = sp > 1 ? vel.clone().divideScalar(sp) : null, k = sp > 1 ? RV / sp : 0;
+    aB.setDirection(bx); aB.setLength(RB, 0.16, 0.08); lB.position.copy(bx).multiplyScalar(RB + 0.2);
+    aY.setDirection(by); aY.setLength(0.55, 0.1, 0.05); lY.position.copy(by).multiplyScalar(0.75);
+    aV.visible = lV.visible = sp > 1; if (vh) { aV.setDirection(vh); aV.setLength(RV, 0.16, 0.08); lV.position.copy(vh).multiplyScalar(RV + 0.2); }
+    // components: arrows along the axes, and the dashed box down to the horizon
+    const cv = [V(s.vx, 0, 0), V(0, s.vy, 0), V(0, 0, s.vz)];
+    cv.forEach((c, n) => { const L = c.length() * k, on = L > 0.03; comp[n].visible = lC[n].visible = on;
+      if (on) { comp[n].setDirection(c.clone().normalize()); comp[n].setLength(L, Math.min(0.12, L * 0.4), 0.06);
+        lC[n].position.copy(c).multiplyScalar(k).add(new THREE.Vector3(0, -0.14, 0)); lC[n].set(`${"ẋẏż"[n]} ${sgn([s.vx, s.vy, s.vz][n])}`); } });
+    if (vh) { const tip = vh.clone().multiplyScalar(RV), g = horiz(tip);
+      dV.put([V(s.vx * k, 0, 0), g, V(0, s.vy * k, 0), g]); dV.visible = true; } else dV.visible = false;
+    // flight-path angle gamma: velocity against its horizontal projection
+    if (vh && horiz(vh).length() > 1e-3) { const h = horiz(vh).normalize(); hV.put([new THREE.Vector3(), h.clone().multiplyScalar(RV)]);
+      kG.put(arcPts(h, vh, 1.25)); lG.visible = true; lG.position.copy(h.clone().add(vh).normalize().multiplyScalar(1.42)); lG.set(`γ ${deg(s.gam)}`); }
+    else { hV.visible = kG.visible = false; lG.visible = vh != null; if (vh) { lG.position.copy(vh).multiplyScalar(1.3); lG.set(`γ ${deg(s.gam)}`); } }
+    // pitch theta (nose above the horizon) and yaw psi (heading from north, in the horizon plane)
+    const hb = horiz(bx);
+    if (hb.length() > 1e-3) { hb.normalize(); hB.put([new THREE.Vector3(), hb.clone().multiplyScalar(RB)]);
+      kT.put(arcPts(hb, bx, 0.95)); lT.position.copy(hb.clone().add(bx).normalize().multiplyScalar(1.1)); } else { hB.visible = kT.visible = false; lT.position.copy(bx).multiplyScalar(1.1); }
+    lT.set(`θ ${deg(s.pit)}`);
+    const ps = s.yaw * rad, hd = V(Math.sin(ps), Math.cos(ps), 0), north = V(0, 1, 0);
+    if (Math.abs(wrap(s.yaw)) > 0.2 && Math.abs(wrap(s.yaw) - 360) > 0.2) { kP.put(arcPts(north, hd, 0.7)); } else kP.visible = false;
+    lP.position.copy(north.clone().add(hd).normalize().multiplyScalar(0.85)).add(new THREE.Vector3(0, 0.08, 0)); lP.set(`ψ ${wrap(s.yaw).toFixed(1)}°`);
+    // angle of attack: nose against the air-relative velocity
+    const air = s.alpha_total != null; aA.visible = lA.visible = kA.visible = lAl.visible = air;
+    if (air) { aA.setDirection(ai); aA.setLength(RB * 0.9, 0.14, 0.07); lA.position.copy(ai).multiplyScalar(RB * 0.9 + 0.25);
+      if (s.alg > 0.05) kA.put(arcPts(bx, ai, 1.55)); else kA.visible = false;
+      lAl.position.copy(bx.clone().add(ai).normalize().multiplyScalar(1.55)).add(sd.clone().multiplyScalar(-0.25)); lAl.set(`α ${deg(s.alpha_total)}`); }
+    // history up to now
+    tB.geometry.setDrawRange(0, Math.min(s.i + 1, nT)); tV.geometry.setDrawRange(0, Math.min(s.i + 1, nT));
+    const vals = [air ? deg(s.alpha_total) : `${deg(s.alg)}*`, deg(s.gam), sp.toFixed(0), sgn(s.vx), sgn(s.vy), sgn(s.vz), deg(s.pit), wrap(s.yaw).toFixed(1) + "°", deg(s.rol)];
+    vals.forEach((v, n) => { if (cells[n].textContent !== v) cells[n].textContent = v; });
+    ctl.update(); r3.render(sc, cam);
+  }};
+})() : null;
+
 function frame(now) {
   const dtw = Math.min((now - last) / 1000, 0.25); last = now;
   if (playing) { t = Math.min(t + dtw * rate.value, tEnd); if (t >= tEnd) { playing = false; play.textContent = "Play"; } scrub.value = t / tEnd * 1000; }
@@ -662,7 +783,7 @@ function frame(now) {
   evItems.forEach(([te, li2]) => li2.classList.toggle("done", te <= t));
   clock.firstChild.nodeValue = `T+${fmtT(t)}`; clock.lastChild.textContent = `×${rate.value}`;
   controls.update(); renderer.render(scene, camera);
-  column(h); CH.forEach(ch => chart(ch, t)); if (traj3d) traj3d.update(t);
+  column(h); CH.forEach(ch => chart(ch, t)); if (traj3d) traj3d.update(t); if (vec3d) vec3d.update(t);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -712,6 +833,58 @@ def _attitude_frames(res, idx) -> tuple[dict, dict]:
     return f, tr
 
 
+def _flight_vectors(res, idx) -> dict:
+    """Vehicle-centred flight vectors for the 'Flight vectors' panel, in the local level frame
+    at the vehicle: x east, y north, z up (geocentric vertical). Velocity relative to the
+    rotating Earth (vx, vy, vz = x-dot, y-dot, z-dot), flight-path angle gamma, angle of
+    attack to the moving air, and the attitude as yaw (heading of the nose from north,
+    clockwise), pitch (nose above the horizon) and roll about the nose (zero with the body
+    y axis level to the right). Near vertical, where heading is undefined, yaw is held at
+    the first defined value so roll stays meaningful. Also the body x / y axes and the
+    airflow direction as unit vectors, for drawing."""
+    from aerosim.flight.orbits import OMEGA_VEC
+    r, v = res.position[idx], res.velocity[idx]
+    U = r / np.linalg.norm(r, axis=1)[:, None]
+    E = np.cross([0.0, 0.0, 1.0], U)
+    E /= np.linalg.norm(E, axis=1)[:, None]
+    Nn = np.cross(U, E)
+    loc = lambda X: np.column_stack([np.sum(X * E, 1), np.sum(X * Nn, 1), np.sum(X * U, 1)])
+    q0, q1, q2, q3 = res.attitude[idx].T
+    by_eci = np.column_stack([2 * (q1 * q2 - q0 * q3), 1 - 2 * (q1 * q1 + q3 * q3), 2 * (q2 * q3 + q0 * q1)])
+    bx, by = loc(res.body_axis[idx]), loc(by_eci)
+    vel = loc(v - np.cross(OMEGA_VEC, r))
+    va = loc(res.air_velocity[idx])
+    an = va / np.maximum(np.linalg.norm(va, axis=1), 1e-9)[:, None]
+    spd = np.maximum(np.linalg.norm(vel, axis=1), 1e-9)
+    gam = np.degrees(np.arcsin(np.clip(vel[:, 2] / spd, -1, 1)))
+    gam[spd < 1.0] = np.nan                              # on the pad: no flight path yet
+    pit = np.degrees(np.arcsin(np.clip(bx[:, 2], -1, 1)))
+    hor = np.hypot(bx[:, 0], bx[:, 1])
+    ok = hor > math.sin(math.radians(0.5))
+    psi = np.arctan2(bx[:, 0], bx[:, 1])
+    if ok.any():
+        first = int(np.argmax(ok))
+        psi[:first] = psi[first]
+        for i in range(first + 1, psi.size):             # hold through any later vertical spell
+            if not ok[i]:
+                psi[i] = psi[i - 1]
+    psi = np.unwrap(psi)
+    h = np.column_stack([np.sin(psi), np.cos(psi), np.zeros_like(psi)])          # heading
+    th = np.radians(pit)
+    x1 = np.cos(th)[:, None] * h + np.sin(th)[:, None] * np.array([0.0, 0.0, 1.0])
+    y1 = np.cross(h, [0.0, 0.0, 1.0])                                            # level, to the right
+    z1 = np.cross(x1, y1)
+    rol = np.degrees(np.arctan2(np.sum(by * z1, 1), np.sum(by * y1, 1)))
+    alg = np.degrees(np.arccos(np.clip(np.sum(bx * an, 1), -1, 1)))
+    out = {"vx": _r(vel[:, 0], 1), "vy": _r(vel[:, 1], 1), "vz": _r(vel[:, 2], 1),
+           "gam": [round(float(x), 2) if np.isfinite(x) else None for x in gam],
+           "pit": _r(pit, 2), "yaw": _r(np.degrees(psi), 2), "rol": _r(rol, 2), "alg": _r(alg, 2)}
+    for key, X in (("lx", bx), ("ly", by), ("la", an)):
+        for c, col in zip("ENU", X.T):
+            out[key + c] = _r(col, 4)
+    return out
+
+
 def _sixdof_note(res) -> str:
     k = int(np.nanargmax(np.where(np.isfinite(res.q_alpha), res.q_alpha, -1)))
     s1 = res.time <= res.events.get("max_q", 0) + 60
@@ -752,6 +925,7 @@ def ascent_closeup_html(res, vehicle, *, title: str, subtitle: str = "", nav: st
         fr, tr = _attitude_frames(res, sel)
         for k, a in fr.items():
             f[k] = _r(a, 4)
+        f.update(_flight_vectors(res, sel))
         for k, sc, nd in (("alpha_total", 1, 2), ("alpha", 1, 2), ("beta", 1, 2), ("gimbal_total", 1, 2),
                           ("q_alpha", 1e-3, 1), ("wind_speed", 1, 1)):
             a = np.asarray(getattr(res, k), float)[sel] * sc
@@ -835,6 +1009,20 @@ def ascent_closeup_html(res, vehicle, *, title: str, subtitle: str = "", nav: st
   <div id="traj3d" aria-label="3-D trajectory from the launch site with the vehicle's attitude along it"></div>
   <p class="note" id="traj-note">Earth-fixed, from the launch site; the dashed line is the ground track on the
   curved Earth. Glyphs show the body axis every few seconds; drag to turn, scroll to zoom.</p>
+  <h3>Flight vectors at the vehicle</h3><div class="legend" id="lg-vec"></div>
+  <div id="vec3d" aria-label="3-D view of the vehicle with its velocity vector, flight-path angle, angle of attack and attitude"></div>
+  <div class="vread" id="vec-read"></div>
+  <p class="note">The vehicle at the origin of its local level frame: x east, y north, z up (the local vertical,
+  so the horizon plane moves with it). v is the velocity relative to the ground, with its components
+  ẋ, ẏ, ż (arrows along the axes, to scale); γ is its angle above the horizon. The airflow arrow is the
+  velocity relative to the moving air, and α the angle between it and the nose; shown where q &ge; 200 Pa
+  (* elsewhere: the geometric angle, with no air to load the vehicle). Attitude as yaw ψ (heading of the nose
+  from north), pitch θ (nose above the horizon) and roll φ (about the nose; the coloured panel marks the body
+  y side). The vehicle does not roll in inertial space (roll is not modelled), so φ moves only a few
+  degrees, as the local frame turns over the curved, rotating Earth. Faint lines: where the nose and velocity have
+  pointed so far. True angles, not exaggerated; drag to turn, scroll to zoom.</p>
+  <h3>Attitude and flight-path angle</h3><div class="legend" id="lg-c-att"></div><canvas class="chart t" id="c-att"></canvas>
+  <h3>Velocity components</h3><div class="legend" id="lg-c-vel"></div><canvas class="chart t" id="c-vel"></canvas>
   <h3>Angle of attack (6-DOF)</h3><div class="legend" id="lg-c-a"></div><canvas class="chart t" id="c-a"></canvas>
   <p class="note">The angle between the body axis and the airflow, from the six-degree-of-freedom flight: the
   pitch kick, the tracking of the gravity turn, and the wind. After stage 1 separation the upper stage yaws

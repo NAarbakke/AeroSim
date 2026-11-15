@@ -43,8 +43,9 @@ from pathlib import Path
 import numpy as np
 
 from aerosim.core import require
+from aerosim.core.paths import cache_dir
 
-CACHE = Path(__file__).resolve().parents[2] / "outputs" / "terrain"
+CACHE = cache_dir("terrain")   # outputs/terrain in a checkout; see aerosim.core.paths
 PACK_STEP = 0.1         # m, height step of packed grids (``TerrainGrid.save(packed=True)``)
 KARTVERKET_WCS = "https://wcs.geonorge.no/skwms1/wcs.hoyde-dtm-nhm-25833"
 KARTVERKET_COVERAGE = "nhm_dtm_topo_25833"

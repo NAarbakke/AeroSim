@@ -31,8 +31,12 @@ aircraft = ["jsbsim"]                            # aircraft 6-DOF (LGPL-2.1)
 optim = ["openmdao>=3.30", "dymos>=1.10"]        # MDAO + optimal-control trajectories
 control = ["control>=0.10"]                      # python-control: linear design, margins, LQR
 plot = ["matplotlib>=3.8"]                       # aerosim.plots
+landing = ["cvxpy"]                              # convex powered-descent guidance (gnc.landing)
+terrain = ["tifffile", "pyproj", "scikit-image", "cvxpy", "pillow",
+           "AeroSim[aircraft,plot]"]             # DEMs, imagery, routes, terrain flights
+docs = ["reportlab", "pillow"]                   # Rockot briefing PDF (scripts/briefing_rockot)
 dev = ["pytest>=8", "ruff"]
-all = ["AeroSim[chem,grains,liquid,airbreathing,rocket,weather,aircraft,optim,control,plot]"]
+all = ["AeroSim[chem,grains,liquid,airbreathing,rocket,weather,aircraft,optim,control,plot,landing,terrain]"]
 # RocketPy on Python 3.13: its dependency simplekml may fail to build; install
 # simplekml from source (pure Python) or use Python 3.11/3.12.
 # openMotor (solid grain ballistics) is GPL-3.0 and not on PyPI.

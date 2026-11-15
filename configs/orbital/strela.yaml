@@ -1,11 +1,11 @@
 # Strela from Svobodny: Strela Launch Vehicle User Manual (NPO Mashinostroyenia, 2nd ed. 1999)
 # reference mission, Figure 3.4: 700 kg to 1000 km circular, i = 90 deg, by direct ascent onto a
 # transfer orbit and one burn of the missile's instrument section (MIS) at apogee.
-# Profile: docs/references/strela/profile/
+# Profile: data/vehicles/strela/
 #
 # Sources per value:  [UM x] = User Manual figure/table/section,  [rockot] = same RS-18 stage
 # as configs/orbital/rockot.yaml (Rockot User's Guide / Encyclopedia Astronautica),
-# [fit] = calibrated to the UM reference trajectory by examples/slv_ascent.py strela,
+# [fit] = calibrated to the UM reference trajectory by scripts/calibrate_slv.py strela,
 # [der] = derived from UM values,  [est] = engineering estimate. The fit gives a 96.2 t lift-off
 # against the UM's ~105 t: more stage 1 propellant would also mean more thrust (mass flow is
 # propellant / burn time), which the trajectory does not allow.

@@ -19,11 +19,29 @@ import numpy as np
 from aerosim.plots.style import THEMES
 from aerosim.plots.web import CHART_JS, CSS, data_tag, importmap_tag, nav, theme_tag, themed
 
-PAGES = [("Overview", "index.html"), ("Rocket ascent", "ascent.html"), ("Rockot data", "rockot-data.html"),
-         ("Rockot close-up", "rockot-closeup.html"),
-         ("Booster landing", "landing.html"), ("F-16 flight", "f16.html"),
-         ("Terrain flights", "terrain.html"),
-         ("Hybrid rocket", "hybrid.html"), ("Engines", "engines.html"), ("Engine models", "engines3d.html")]
+# nav bar labels, kept short so the bar fits one row on a desktop screen
+PAGES = [("Overview", "index.html"), ("Ascent", "ascent.html"), ("Rockot data", "rockot-data.html"),
+         ("Rockot close-up", "rockot-closeup.html"), ("Orbit", "orbit.html"),
+         ("Landing", "landing.html"), ("F-16", "f16.html"), ("Terrain", "terrain.html"),
+         ("Hybrid", "hybrid.html"), ("Engines", "engines.html"), ("Engine models", "engines3d.html"),
+         ("Turbojet", "turbojet.html")]
+# browser-tab titles: "AeroSim · <name>"
+PAGE_TITLES = {"index.html": "Results", "ascent.html": "Rocket ascent", "rockot-data.html": "Rockot flight data",
+               "rockot-closeup.html": "Rockot close-up", "orbit.html": "Satellite orbit",
+               "landing.html": "Booster landing", "f16.html": "F-16 flight", "terrain.html": "Terrain flights",
+               "hybrid.html": "Hybrid sounding rocket", "engines.html": "Engines",
+               "engines3d.html": "Engine models", "turbojet.html": "Turbojet flow path"}
+
+
+def retitle(text: str, href: str, name: str | None = None) -> str:
+    """Give a written page the site's uniform ``<title>``: "AeroSim · <name>" (``name`` defaults
+    to the page's entry in PAGE_TITLES; pages not listed keep their own title)."""
+    import re
+    name = name or PAGE_TITLES.get(href)
+    if not name:
+        return text
+    return re.sub(r"<title>.*?</title>", lambda _m: f"<title>AeroSim · {html.escape(name)}</title>", text,
+                  count=1, flags=re.DOTALL)
 
 
 def _r(a, d):
@@ -122,7 +140,7 @@ pad.rotation.x = -Math.PI / 2; pad.position.y = 0.002; scene.add(pad);
 
 // vehicle models (not to scale when the flight is large): body axis +y
 const vlen = Math.max(D.vehicle.length / U, 0.5), vscale = vlen / (D.vehicle.length / U);
-document.getElementById("scale").textContent = vscale > 1.5 ? `vehicle drawn ×${vscale.toFixed(0)}` : "";
+document.getElementById("scale").textContent = vscale > 1.5 ? ` · vehicle drawn ×${vscale.toFixed(0)}` : "";
 function rocketMesh(color, booster) {
   const g = new THREE.Group(), L = vlen, r = L * D.vehicle.diameter / D.vehicle.length;
   const mat = new THREE.MeshPhongMaterial({color, shininess: 30});
@@ -442,7 +460,7 @@ $("gtv").innerHTML = `<tr><th>Engine</th><th>Quantity</th><th>Model</th><th>Publ
 
 
 def engines_html(data: dict, theme: str = "dark") -> str:
-    """Engines page. ``data`` keys: map, cycles, regen, hybrid, ram, gt (see examples/build_site.py)."""
+    """Engines page. ``data`` keys: map, cycles, regen, hybrid, ram, gt (see scripts/build_site.py)."""
     def panel(id_, title, cap="", h=170):
         return (f'<div class="panel"><h3>{title}</h3><div class="legend" id="{id_}-lg"></div>'
                 f'<div class="cw"><canvas class="chart" id="{id_}" style="height:{h}px"></canvas></div>'

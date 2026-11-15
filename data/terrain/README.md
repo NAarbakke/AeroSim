@@ -1,6 +1,6 @@
 # Terrain grids
 
-These are the height grids that `examples/build_terrain_site.py` flies over. They are kept
+These are the height grids that `scripts/build_terrain_site.py` flies over. They are kept
 in the repo so the site builds and the tests run with no network. Load one with
 `aerosim.terrain.TerrainGrid.load(path)`.
 
@@ -26,7 +26,7 @@ about a quarter of the size of float32.
 - Copernicus GLO-30 tiles from the public `copernicus-dem-30m` bucket on AWS.
 
 Both were resampled bilinearly onto the local grid. To fetch them again, run
-`python examples/build_terrain_site.py --download`.
+`python scripts/build_terrain_site.py --download`.
 
 ## Licences and attribution
 

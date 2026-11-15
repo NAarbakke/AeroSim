@@ -2,7 +2,7 @@
 # reference trajectory, so the steering is not fitted but optimised (as in
 # configs/orbital/rockot_first_principles.yaml) for its headline mission: 3700 kg to 300 km
 # circular at 50.5 deg [UG s 1, f 4.1-3]. The propellant left over is the model's margin.
-# Profile: docs/references/dnepr/profile/
+# Profile: data/vehicles/dnepr/
 #
 # Thrust and propellant are the guide's; burn times follow from them and the Isp, which the
 # guide does not give. On this steering the model carries up to 5050 kg to 300 km, 37 % more
@@ -11,7 +11,7 @@
 #
 # Sources per value:  [UG x] = User's Guide table/section,  [der] = derived from UG values,
 # [ext] = public engine data outside the guide (verify),  [est] = engineering estimate,
-# [opt] = set by examples/slv_ascent.py dnepr to maximise the propellant left.
+# [opt] = set by scripts/calibrate_slv.py dnepr to maximise the propellant left.
 kind: launch_vehicle
 
 vehicle:

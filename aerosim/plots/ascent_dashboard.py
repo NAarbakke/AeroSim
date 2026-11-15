@@ -440,7 +440,7 @@ def ascent_dashboard_html(data: dict, *, nav: str = "", subtitle: str = "", repo
 {fig(7, [("f-a", "Non-gravitational acceleration.", ""), ("f-L", f"Velocity losses, {html.escape(models[0]['name']).lower()}.", "")],
      "Axial load on the payload, and the velocity lost to gravity, drag and nozzle back-pressure.")}
 </main>
-{theme_tag("paper")}{data_tag({**data, "coast": _coast(), "fairing_heat_flux": fairing_heat_flux})}
+{theme_tag("dark")}{data_tag({**data, "coast": _coast(), "fairing_heat_flux": fairing_heat_flux})}
 <script>{_JS}</script>"""
     page = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -449,4 +449,4 @@ def ascent_dashboard_html(data: dict, *, nav: str = "", subtitle: str = "", repo
 {nav}
 {body}
 </body></html>"""
-    return themed(page, "paper")
+    return themed(page, "dark")

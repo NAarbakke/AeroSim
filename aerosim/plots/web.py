@@ -26,6 +26,7 @@ font:14px/1.45 var(--font)}
 :root[data-theme=paper] nav.top{border-bottom-color:#000}
 :root[data-theme=paper] nav.top a[aria-current]{border-color:#000}
 nav.top .switch{margin-left:auto;display:flex;gap:8px;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 nav.top select{padding:2px 8px;font-size:12px}
 a{color:var(--ink)}
 nav.top{display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap;padding:10px 20px;

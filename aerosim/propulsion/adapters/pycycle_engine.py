@@ -12,6 +12,11 @@ Architectures (element models and maps from pyCycle; cycles follow its example_c
 - ``turbofan``  two-spool separate-flow: fan (FanMap) on the low spool with the LPT; HPC
                 (HPCMap) on the high spool with the HPT; core and bypass convergent nozzles
 
+Inlet: total-pressure recovery follows MIL-E-5008B by default (``inlet="mil-e-5008b"``): the
+design ``ram_recovery`` (1 = no subsonic loss) below Mach 1, falling as 1 - 0.075 (M - 1)^1.35
+above it for the shock losses of a supersonic inlet (4 % at Mach 1.6, 10 % at Mach 2.2).
+``inlet="ideal"`` holds ``ram_recovery`` at every Mach, pyCycle's own default.
+
 Design point: inlet mass flow is solved for the design thrust, fuel-air ratio for the
 turbine-inlet temperature ``t4`` and turbine pressure ratios for zero net shaft power.
 Off design: the nozzle throat areas are frozen at their design values; fuel-air ratio is
@@ -42,14 +47,23 @@ LBF_H = 0.45359237 / 3600 / 4.4482216152605      # lb/(lbf h) -> kg/(N s)
 THERMO = {"method": "TABULAR", "data": lambda pyc: pyc.AIR_JETA_TAB_SPEC, "fuel": "FAR"}
 
 
-def _turbojet_cls(om, pyc):
+def _add_inlet(cycle, pyc, milspec: bool):
+    """Inlet with its ram recovery: MIL-E-5008B against flight Mach, or the constant base value."""
+    if milspec:
+        cycle.add_subsystem("ram_rec", pyc.MilSpecRecovery())
+        cycle.connect("fc.Fl_O:stat:MN", "ram_rec.MN")
+        cycle.connect("ram_rec.ram_recovery", "inlet.ram_recovery")
+    cycle.add_subsystem("inlet", pyc.Inlet())
+
+
+def _turbojet_cls(om, pyc, milspec=True):
     class Turbojet(pyc.Cycle):
         def setup(self):
             self.options["thermo_method"] = THERMO["method"]
             self.options["thermo_data"] = THERMO["data"](pyc)
             design = self.options["design"]
             self.add_subsystem("fc", pyc.FlightConditions())
-            self.add_subsystem("inlet", pyc.Inlet())
+            _add_inlet(self, pyc, milspec)
             self.add_subsystem("comp", pyc.Compressor(map_data=pyc.AXI5, map_extrap=True),
                                promotes_inputs=["Nmech"])
             self.add_subsystem("burner", pyc.Combustor(fuel_type=THERMO["fuel"]))
@@ -94,14 +108,14 @@ def _turbojet_cls(om, pyc):
     return Turbojet
 
 
-def _turbofan_cls(om, pyc):
+def _turbofan_cls(om, pyc, milspec=True):
     class Turbofan(pyc.Cycle):
         def setup(self):
             self.options["thermo_method"] = THERMO["method"]
             self.options["thermo_data"] = THERMO["data"](pyc)
             design = self.options["design"]
             self.add_subsystem("fc", pyc.FlightConditions())
-            self.add_subsystem("inlet", pyc.Inlet())
+            _add_inlet(self, pyc, milspec)
             self.add_subsystem("fan", pyc.Compressor(map_data=pyc.FanMap, map_extrap=True),
                                promotes_inputs=[("Nmech", "LP_Nmech")])
             self.add_subsystem("splitter", pyc.Splitter())
@@ -185,18 +199,21 @@ def _newton(group, om, maxiter=20, armijo=False):
 
 TURBOJET_DEFAULTS = {"altitude": 0.0, "mach": 1e-6, "thrust": 52.8e3, "t4": 1210.0,
                      "comp_pr": 13.5, "comp_eff": 0.83, "turb_eff": 0.86, "burner_dpqp": 0.03,
-                     "nozzle_cv": 0.99, "nmech": 8070.0}
+                     "nozzle_cv": 0.99, "nmech": 8070.0, "ram_recovery": 1.0}
 TURBOFAN_DEFAULTS = {"altitude": 0.0, "mach": 1e-6, "thrust": 121e3, "t4": 1640.0, "bpr": 5.1,
                      "fan_pr": 1.65, "fan_eff": 0.89, "hpc_pr": 19.8, "hpc_eff": 0.86,
                      "hpt_eff": 0.89, "lpt_eff": 0.90, "burner_dpqp": 0.05, "bypass_dpqp": 0.015,
-                     "core_cv": 0.993, "bypass_cv": 0.994, "lp_nmech": 4666.0, "hp_nmech": 14700.0}
+                     "core_cv": 0.993, "bypass_cv": 0.994, "lp_nmech": 4666.0, "hp_nmech": 14700.0,
+                     "ram_recovery": 1.0}
 
 
-# (station number, name, pyCycle flow port) in flow order
+# (station number, name, pyCycle flow port) in flow order; "static|total" where pyCycle keeps the
+# two on different ports (the nozzle throat)
 STATIONS = {
     "turbojet": [("0", "Free stream", "fc.Fl_O"), ("2", "Compressor face", "inlet.Fl_O"),
                  ("3", "Compressor exit", "comp.Fl_O"), ("4", "Turbine inlet", "burner.Fl_O"),
-                 ("5", "Turbine exit", "turb.Fl_O"), ("9", "Nozzle exit", "nozz.Fl_O")],
+                 ("5", "Turbine exit", "turb.Fl_O"), ("8", "Nozzle throat", "nozz.Throat|nozz.throat_total.flow.Fl_O"),
+                 ("9", "Nozzle exit", "nozz.Fl_O")],
     "turbofan": [("0", "Free stream", "fc.Fl_O"), ("2", "Fan face", "inlet.Fl_O"),
                  ("21", "Fan exit, core", "splitter.Fl_O1"), ("13", "Fan exit, bypass", "splitter.Fl_O2"),
                  ("3", "HPC exit", "hpc.Fl_O"), ("4", "HPT inlet", "burner.Fl_O"),
@@ -210,10 +227,13 @@ class PyCycleEngine:
     """Gas-turbine design point + off-design points on pyCycle's component maps (SI units)."""
 
     def __init__(self, architecture: str = "turbojet", design: dict | None = None,
-                 t4_idle: float | None = None, name: str | None = None) -> None:
+                 t4_idle: float | None = None, name: str | None = None,
+                 inlet: str = "mil-e-5008b") -> None:
         if architecture not in ("turbojet", "turbofan"):
             raise ValueError("architecture must be 'turbojet' or 'turbofan'")
-        self.architecture = architecture
+        if inlet not in ("mil-e-5008b", "ideal"):
+            raise ValueError("inlet must be 'mil-e-5008b' or 'ideal'")
+        self.architecture, self.inlet = architecture, inlet
         base = TURBOJET_DEFAULTS if architecture == "turbojet" else TURBOFAN_DEFAULTS
         unknown = set(design or {}) - set(base)
         if unknown:
@@ -227,13 +247,16 @@ class PyCycleEngine:
     def build(self):
         om = require("openmdao.api", "optim")
         pyc = require("pycycle.api", "airbreathing")
-        cls = (_turbojet_cls if self.architecture == "turbojet" else _turbofan_cls)(om, pyc)
+        milspec = self.inlet == "mil-e-5008b"
+        cls = (_turbojet_cls if self.architecture == "turbojet" else _turbofan_cls)(om, pyc, milspec)
         d, fan = self.design, self.architecture == "turbofan"
 
         class MP(pyc.MPCycle):
             def setup(mp):
                 mp.pyc_add_pnt("DESIGN", cls())
                 mp.pyc_add_pnt("OD", cls(design=False))
+                mp.pyc_add_cycle_param("ram_rec.ram_recovery_base" if milspec else "inlet.ram_recovery",
+                                       d["ram_recovery"])
                 if fan:
                     for k, v in {"inlet.MN": 0.751, "fan.MN": 0.4578, "splitter.MN1": 0.3104,
                                  "splitter.MN2": 0.4518, "hpc.MN": 0.2442, "burner.MN": 0.1025,
@@ -358,18 +381,23 @@ class PyCycleEngine:
         return out
 
     def stations(self, point: str = "DESIGN") -> list[dict]:
-        """Flow-station states along the engine: total T (K) and p (Pa), static T, Mach, area (m^2)."""
+        """Flow-station states along the engine: total and static T (K) and p (Pa), Mach,
+        velocity (m/s), mass flow (kg/s) and flow area (m^2; NaN where pyCycle has none)."""
         if self._prob is None:
             self.build()
         p, out = self._prob, []
         for num, name, path in STATIONS[self.architecture]:
-            g = lambda q, u=None, path=path: float(p.get_val(f"{point}.{path}:{q}", units=u)[0])
+            sp, _, tp = path.partition("|")
+            g = lambda q, u=None, sp=sp, tp=tp or sp: float(
+                p.get_val(f"{point}.{tp if q.startswith('tot:') else sp}:{q}", units=u)[0])
             st = {"station": num, "name": name, "tt": g("tot:T", "K"), "pt": g("tot:P", "Pa"),
                   "ts": g("stat:T", "K"), "mach": g("stat:MN")}
-            try:
-                st["area"] = g("stat:area", "m**2")
-            except (KeyError, ValueError):
-                st["area"] = float("nan")
+            for k, q, u in (("ps", "stat:P", "Pa"), ("v", "stat:V", "m/s"), ("w", "stat:W", "kg/s"),
+                            ("area", "stat:area", "m**2")):
+                try:
+                    st[k] = g(q, u)
+                except (KeyError, ValueError):
+                    st[k] = float("nan")
             out.append(st)
         return out
 

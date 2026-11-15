@@ -3,7 +3,7 @@
 These are the images draped over the terrain in the terrain-flight pages (`docs/site/terrain-*.html`,
 **Ground** menu). Each one covers exactly its region's terrain grid in `data/terrain` (local
 transverse Mercator, north up, see `aerosim/terrain/imagery.py`). A `.json` file beside each
-image records its source, dates, pixel size and coverage. `examples/build_terrain_site.py`
+image records its source, dates, pixel size and coverage. `scripts/build_terrain_site.py`
 writes them next to the pages; `--download` rebuilds them from the sources.
 
 | Region | Layer | Source | Date | Pixel |

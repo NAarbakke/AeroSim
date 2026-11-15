@@ -122,7 +122,7 @@ def valley_route(grid: TerrainGrid, waypoints: list[tuple[float, float]], *,
                  wall_height: float = 120.0, wall_distance: float = 250.0,
                  wall_weight: float = 4.0, name: str = "Valley route") -> Track:
     """Least-cost path through ``waypoints`` [(lat, lon), ...], smoothed to the turn radius."""
-    graph = require("skimage.graph", "grains")
+    graph = require("skimage.graph", "terrain")
     cost = _cost(grid, height_scale, wall_height, wall_distance, wall_weight)
     pts = _xy(grid, waypoints)
     path = []
@@ -169,7 +169,7 @@ def _smooth(raw: np.ndarray, min_turn_radius: float, step: float, name: str,
 
     SOCP in the points; the spacing is held near ``step`` along the previous iterate's
     tangent, and the curvature bound is tightened until the resampled curve meets it."""
-    cp = require("cvxpy", "optim")
+    cp = require("cvxpy", "terrain")
     from scipy.ndimage import gaussian_filter1d
     q = _resample(raw, step / 4)                  # grid staircase -> its centre line
     q = _resample(gaussian_filter1d(q, 4, axis=0, mode="nearest"), step)
@@ -220,7 +220,7 @@ def terrain_profile(grid: TerrainGrid, track: Track, *, speed: float, clearance:
                     n_pull: float = 3.0, n_push: float = 0.3, start_altitude: float | None = None,
                     min_altitude: float = 0.0) -> Profile:
     """Lowest flyable altitude reference above terrain + clearance (linear programme)."""
-    cp = require("cvxpy", "optim")
+    cp = require("cvxpy", "terrain")
     s = track.s
     ds = float(np.mean(np.diff(s)))
     terrain = grid.elevation(track.x, track.y)

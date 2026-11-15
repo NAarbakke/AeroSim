@@ -4,7 +4,7 @@
 #
 # Sources per value:  [UG x-y] = User's Guide table/section,  [EA] = Encyclopedia
 # Astronautica (astronautix.com/r/rokot.html),  [fit] = calibrated to the UG reference
-# trajectory by examples/rockot_ascent.py (fitted lift-off mass 117.0 t vs the guide's 107 t),
+# trajectory by scripts/calibrate_rockot.py (fitted lift-off mass 117.0 t vs the guide's 107 t),
 #  [est] = engineering estimate.
 kind: launch_vehicle
 

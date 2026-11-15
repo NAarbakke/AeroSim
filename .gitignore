@@ -9,12 +9,11 @@ dist/
 *.idx
 *.nc
 *.eng
-!configs/**/*.eng
+# disposable results and caches (see README, "Outputs")
 outputs/
 *_out/
 node_modules/
-docs/briefings/**/build/package-lock.json
-!docs/briefings/*/build/
+scripts/briefing_rockot/package-lock.json
 
 # copyrighted/proprietary reference manuals kept locally only (see each docs/references/<vehicle>/README.md)
 docs/references/*/*.pdf

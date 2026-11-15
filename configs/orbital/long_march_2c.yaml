@@ -1,14 +1,14 @@
 # Long March 2C / CTS from Taiyuan: LM-2C User's Manual (CALT, 1999) reference trajectory,
 # Table 3-2: two stages fly onto a ~180 x 638 km transfer orbit, the solid CTS circularises
 # at apogee. The orbit (i = 86.1 deg, southbound) is derived from the table's ground track.
-# Profile: docs/references/long-march/profile/
+# Profile: data/vehicles/long_march_2c/
 #
 # Stage 2's main engine stops at 301 s and its four verniers burn on alone to 613 s, so it is
 # flown as two stages: "Stage 2" (main + verniers) and "Stage 2 verniers" (which drops the
 # stage 2 dry mass).
 #
 # Sources per value:  [UM x] = User's Manual table/section,  [fit] = calibrated to Table 3-2 by
-# examples/slv_ascent.py long_march_2c,  [der] = derived from UM values,  [est] = engineering
+# scripts/calibrate_slv.py long_march_2c,  [der] = derived from UM values,  [est] = engineering
 # estimate,  [ext] = public data outside the manual. The fitted lift-off mass is 212.1 t: the
 # manual gives 233 t in s 2.2 and 213 t in table 1-1, and the trajectory sides with 213 t.
 kind: launch_vehicle

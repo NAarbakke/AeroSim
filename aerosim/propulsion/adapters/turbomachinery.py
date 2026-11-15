@@ -40,5 +40,5 @@ def turbine_map_from_turboflow(config_file: str, speeds=(0.7, 0.8, 0.9, 1.0, 1.0
     TODO: load the TurboFlow YAML config, call its performance-map routine for each
     (speed, PR) pair, collect mass flow and total-to-static efficiency.
     """
-    require("turboflow", "airbreathing")
+    require("turboflow", "turboflow")
     raise NotImplementedError("TODO: TurboFlow performance map -> ComponentMap")

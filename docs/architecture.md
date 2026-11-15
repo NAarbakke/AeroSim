@@ -47,17 +47,86 @@
 
 ```
 aerosim/
-  core/          types, interfaces, registry, units, errors, eng (RASP files)
-  thermo/        combustion/ (NASA CEA)  gas/ (Cantera)  fluids.py (CoolProp)
-  propulsion/    nozzle.py  solid/  liquid/  airbreathing/  adapters/
-  atmosphere/    standard, profile, weather
-  flight/        vehicles.py  rocket/  adapters/
-  gnc/           blocks, controllers, design
-  optimization/  mdao, trajectory
-  missions/      runner (YAML -> backends -> FlightResult)
-tests/           same folder names as aerosim/
-configs/         solid, liquid, orbital, aircraft (example YAML missions)
+├── core/             contracts every layer speaks (no deps on other layers)
+│   ├── types.py          ThrustCurve, EngineDeck, AtmosphereState, FlightResult
+│   ├── interfaces.py     Protocols: CombustionModel, RocketEngineModel,
+│   │                     AirbreathingEngineModel, AtmosphereModel, FlightSimulator
+│   ├── registry.py       plugin registry (lazy: heavy libs import only when used)
+│   ├── errors.py         require(): optional-dependency guard with install hint
+│   ├── units.py          SI internally; convert only at the edges
+│   ├── paths.py          repo configs/, outputs/ and cache folders (AEROSIM_CACHE)
+│   └── eng.py            RASP .eng thrust-curve read/write
+├── thermo/           chemistry & fluids
+│   ├── combustion/       NASA CEA
+│   │   ├── nasa_cea.py       rocket problem -> Isp, c*, Tc, gamma, station data
+│   │   ├── propellants.py    aliases (LOX, RP1, Ethanol...) and blends -> CEA species
+│   │   └── solid_propellants.py  KNSB/KNSU/KNDX/KNER/APCP recipes, burn rates, CEA performance
+│   ├── gas/              Cantera
+│   │   ├── mixture.py        air + Jet-A products, cp(T, far), isentropes, burner balance
+│   │   └── kinetics.py       finite-rate (ignition delay) + equilibrium cross-check vs CEA
+│   └── fluids.py         CoolProp: real-fluid props, saturation, pump power
+├── propulsion/       engines -> ThrustCurve | EngineDeck
+│   ├── nozzle.py         isentropic relations (shared)
+│   ├── solid/            bates.py (fast BATES) · grain_motor.py (any grain stack, time-stepped)
+│   │                     grains.py (BATES, finocyl, star, C, D, X, moon, rod-and-tube,
+│   │                     end burner, custom outline) · propellant.py · ric.py (openMotor files)
+│   ├── hybrid/           motor.py (N2O self-pressurising or regulated feed, a*G^n regression,
+│   │                     O/F shift, CEA performance over O/F and Pc)
+│   ├── liquid/           engine.py (CEA-based) · design.py (engine design point: CEA + losses ->
+│   │                     Isp, mdot, nozzle) · cycle.py (pressure-fed, electric pump, gas
+│   │                     generator, staged combustion, expander power balance) · tanks.py
+│   ├── airbreathing/     ideal_turbojet.py (constant-cp or Cantera) · ramjet.py (ramjet and
+│   │                     scramjet, Cantera equilibrium)
+│   └── adapters/         external wrappers: openmotor (cross-check) · pycycle_engine (turbojet,
+│                         turbofan) · regen (pyskyfire cooling) · turbomachinery (TurboFlow) ·
+│                         feed_system (FullFlow)
+├── atmosphere/       standard.py (US76, exponential above 86 km) · profile.py · weather.py
+├── flight/           vehicles.py (RocketVehicle, AircraftVehicle, Stage, LaunchVehicle)
+│   ├── aero.py           launcher drag build-up from geometry (friction, wave, base)
+│   ├── stability.py      CG as tanks drain and stages drop, Barrowman CP, static margin,
+│   │                     pitch divergence and steering needed along an ascent
+│   ├── orbits.py         Earth model (WGS-84, J2, rotation), orbit elements
+│   ├── rocket/           point_mass.py (3-DOF) · planar.py (attitude, TVC) ·
+│   │                     orbital_ascent.py (multi-stage launcher to orbit; programme fitting
+│   │                     and trajectory optimisation) · ascent6dof.py (the same ascent in
+│   │                     6-DOF: attitude, TVC autopilot, wind, RocketPy wind profiles,
+│   │                     python-control margins)
+│   └── adapters/         rocketpy_sim (6-DOF) · jsbsim_sim (JSBSim airframe on an AeroSim
+│                         engine deck, autopilot)
+├── gnc/              guidance & control
+│   ├── blocks.py         PID (anti-windup), Actuator (lag/rate/limits), Sensor (noise/bias)
+│   ├── controllers.py    AirbrakeApogeeController, AttitudeHoldTVC (gain-scheduled)
+│   ├── design.py         python-control: TVC plant, pole placement, LQR, margins, discretize
+│   └── landing.py        convex powered-descent guidance (cvxpy) + closed-loop landing sim
+├── terrain/          real terrain for low-level flight: dem.py (Kartverket 1 m DTM via WCS,
+│                     Copernicus GLO-30 tiles, local metric grid) · route.py (least-cost valley
+│                     routes, turn-radius smoothing, terrain-following altitude profile) ·
+│                     flight.py (JSBSim aircraft flying a route at low level over the DEM) ·
+│                     imagery.py (Sentinel-2, Kartverket N50, ESA WorldCover ground images)
+├── optimization/     mdao.py (OpenMDAO components) · trajectory.py (Dymos optimal ascent)
+├── missions/         runner.py (YAML mission -> backends -> FlightResult) ·
+│                     slv/ (Rockot calibrated and from first principles; Strela, Start-1,
+│                     LM-2C, Dnepr calibrated to their manuals)
+├── plots/            matplotlib charts: thrust curves, motor history, grain burnback,
+│                     flight profiles, ascent small multiples, ground tracks;
+│                     replay.py: animated 3D ascent replay as a standalone HTML page;
+│                     site.py + web.py: results site (local-frame 3D replays, engines page);
+│                     engine_models.py + engines3d.py: 3D engine cutaways coloured by flow fields;
+│                     ascent_closeup.py: Rockot up close through the atmosphere's layers;
+│                     ascent_data.py + ascent_dashboard.py + ascent_report.py: one ascent's flight
+│                     data as a paper-style dashboard page and a LaTeX report (PGF figures);
+│                     orbit.py: satellite orbit propagated live in the page (J2, real Earth / Sun);
+│                     turbojet.py: pyCycle turbojet station by station (section, compressor map);
+│                     terrain_site.py: low-level flights over a terrain mesh;
+│                     data/: bundled three.js, fonts, coastline and the glTF F-16
+│                     (CC BY 4.0, see data/f16/ATTRIBUTION.md)
+└── cli.py            aerosim run | backends | atm
+configs/              YAML missions, one folder per vehicle kind (see configs/README.md)
+tests/                pytest, one folder per package folder (core, thermo, propulsion, ...)
 ```
+
+`adapters/` folders hold wrappers around external libraries. Everything outside them is a
+built-in model.
 
 ## Adding a backend
 
@@ -140,7 +209,7 @@ kick along the rotation-corrected launch azimuth, gravity turn, programmed pitch
 with yaw nulling of out-of-plane velocity, closed-loop climb-rate insertion burn,
 coast to apogee and a circularisation burn. `solve_program` fits programme and
 vehicle parameters to orbit or waypoint targets by least squares; the Rockot
-example (`examples/rockot_ascent.py`) uses it to calibrate unpublished stage
+example (`scripts/calibrate_rockot.py`) uses it to calibrate unpublished stage
 masses to the User's Guide reference trajectory.
 
 That calibration is grey-box parameter estimation: it reproduces the reference,
@@ -158,7 +227,7 @@ route predicts instead and keeps the reference for checking only:
   mass (last-stage propellant left in the final orbit) under constraints
   (bounded Nelder-Mead with penalties), as a guidance designer would.
 
-`examples/rockot_first_principles.py` applies this to Rockot and then compares
+`scripts/predict_rockot.py` applies this to Rockot and then compares
 with the guide's waypoints.
 
 ## Plotting

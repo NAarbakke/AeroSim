@@ -1,5 +1,5 @@
 """Strela, Start-1, Long March 2C / CTS and Dnepr configs still fly their user's-manual missions
-(calibrated or optimised by examples/slv_ascent.py; Rockot: test_rockot.py)."""
+(calibrated or optimised by scripts/calibrate_slv.py; Rockot: test_rockot.py)."""
 
 from pathlib import Path
 

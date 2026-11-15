@@ -2,7 +2,7 @@
 # trajectory. Engines: NASA CEA chemistry at published chamber pressure and mixture ratio, with
 # textbook losses (aerosim.propulsion.liquid.design). Propellant = engine mass flow x published
 # burn time. Drag: component build-up from the vehicle geometry (aerosim.flight.aero).
-# Steering: chosen by examples/rockot_first_principles.py to maximise the propellant left in
+# Steering: chosen by scripts/predict_rockot.py to maximise the propellant left in
 # the final orbit; the User's Guide trajectory (fig. 3-6) is used only to check the result.
 #
 # Sources:  [UG x-y] Rockot User's Guide EHB0003 Iss. 5 (2011) table/figure,
@@ -68,7 +68,7 @@ flight:
   program:
     target_inclination: 86.583        # [UG fig 3-6]
     vertical_time: 6
-    kick_angle: 18.88                 # [opt] examples/rockot_first_principles.py
+    kick_angle: 18.88                 # [opt] scripts/predict_rockot.py
     kick_time: 10
     upper_pitch: [[22.72, 13.08]]     # [opt]
     insertion_climb: [200.0, -195.65]  # [opt]
