@@ -229,6 +229,33 @@ def test_terrain_following_flight_over_a_ridge():
     assert abs(m["mach"][-1] - 0.5) < 0.03
 
 
+def test_burevestnik_model_flies_over_a_ridge():
+    """AeroSim's JSBSim Burevestnik on its own rate/g autopilot, a nuclear deck (no fuel)."""
+    pytest.importorskip("jsbsim")
+    pytest.importorskip("cvxpy")
+    from aerosim.core import EngineDeck
+    from aerosim.flight.jsbsim_aircraft import ROOT
+    from aerosim.terrain.flight import fly_route
+    from aerosim.terrain.route import direct_route, terrain_profile
+    g = _grid(lambda x, y: 300 * np.exp(-((x - 2000) / 2500) ** 2) + 0 * y, size=(30e3, 8e3))
+    tr = direct_route(g, [g.to_latlon(-13e3, 0), g.to_latlon(13e3, 0)], min_turn_radius=3000)
+    pr = terrain_profile(g, tr, speed=238, clearance=100, n_pull=2.0, climb_deg=15)
+    F = np.zeros((2, 3, 2))
+    F[:, :, 1] = [[6900, 6500, 6900], [5200, 4900, 5200]]            # 6.5 kN class, Mach 0 / 0.6 / 0.9
+    deck = EngineDeck(np.array([0.0, 3000.0]), np.array([0.0, 0.6, 0.9]), np.array([0.0, 1.0]), F,
+                      np.zeros_like(F), name="nuclear")
+    r = fly_route(g, tr, pr, deck, mach=0.7, model="burevestnik", fcs="rate-g", root_dir=ROOT,
+                  gains={"power0": 0.55})
+    m = r.meta
+    assert m["status"] == "end of route"
+    assert m["min_agl"] > 80.0
+    assert np.abs(m["cross_track"]).max() < 15.0
+    assert np.sqrt(np.mean((r.position[:, 2] - m["h_ref"]) ** 2)) < 10.0
+    assert r.position[:, 2].max() > 350                           # it climbed the ridge
+    assert m["fuel_used"] == 0.0 and r.mass[0] == pytest.approx(3340, abs=1)
+    assert abs(m["mach"][-1] - 0.7) < 0.03
+
+
 def test_packed_grid_round_trip(tmp_path):
     g = _grid(lambda x, y: 1500 * np.sin(x / 3e3) * np.cos(y / 2e3) + 0.01234 * x)
     h = TerrainGrid.load(g.save(tmp_path / "g.npz", packed=True))

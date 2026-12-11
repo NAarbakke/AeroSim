@@ -9,8 +9,8 @@ simulator). AeroSim wires them together and reports apogee, speed, impulse, orbi
 Heavy third-party libraries are optional extras, so you install only the layers you need.
 
 **See the results:** open [`docs/site/index.html`](docs/site/index.html) in a browser. It shows
-launcher ascents on a globe, a satellite orbit, a booster landing, F-16 flights over Norwegian
-fjords, and 3D engine cutaways, all offline.
+launcher ascents on a globe, a satellite orbit, a booster landing, F-16 and notional
+Burevestnik flights over Norwegian fjords, and 3D engine cutaways, all offline.
 
 ## Install
 

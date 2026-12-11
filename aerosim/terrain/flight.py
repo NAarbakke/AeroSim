@@ -20,9 +20,13 @@ Each simulator step (default 120 Hz):
    between ``n_up_min`` g (the push-over the profile was planned with; it keeps the bank
    law continuous) and ``n_max``, and keeps priority: the horizontal part gets what the g
    and bank limits leave.
-5. Inner loops on the F-16 flight-control system: roll-rate command (``aileron-cmd-norm``,
-   full scale = 3.14 rad/s) from the bank error; pitch stick from a PI loop on load factor
-   (the F-16 FCS itself blends pitch rate and g); deck power from a PI Mach hold.
+5. Inner loops: roll-rate command from the bank error; deck power from a PI Mach hold.
+   ``fcs="f16"``: on the F-16 flight-control system, the roll-rate command as
+   ``aileron-cmd-norm`` (full scale = 3.14 rad/s) and pitch stick from a PI loop on load
+   factor (the F-16 FCS itself blends pitch rate and g).
+   ``fcs="rate-g"``: for aircraft whose own FCS is a missile-style autopilot (as
+   ``aerosim/flight/jsbsim_aircraft/burevestnik``), the roll-rate and load-factor commands are
+   written to ``fcs/roll-rate-cmd-rps`` and ``fcs/nz-cmd`` directly.
 
 Engine thrust and fuel come from an AeroSim EngineDeck as in ``JSBSimSim`` (the airframe's
 own engine is shut down). The flight stops at the end of the track, on ground contact
@@ -89,10 +93,13 @@ class _Matcher:
 
 
 def fly_route(grid: TerrainGrid, track: Track, profile: Profile, deck: EngineDeck, *,
-              mach: float, model: str = "f16", engine_count: int = 1, dt: float = 1 / 120,
+              mach: float, model: str = "f16", fcs: str = "f16", engine_count: int = 1,
+              dt: float = 1 / 120,
               record_every: int = 6, n_max: float = 7.0, n_up_min: float = 0.3,
               bank_max_deg: float = 80.0, max_time: float | None = None,
               gains: dict | None = None, root_dir: str | None = None) -> FlightResult:
+    if fcs not in ("f16", "rate-g"):
+        raise ValueError("fcs must be 'f16' or 'rate-g'")
     jsb = require("jsbsim", "aircraft")
     root, n_thrust, n_tanks = prepare_aircraft(model, root_dir)
     try:
@@ -101,14 +108,14 @@ def fly_route(grid: TerrainGrid, track: Track, profile: Profile, deck: EngineDec
         fdm.set_dt(dt)
         if not fdm.load_model(model):
             raise RuntimeError(f"JSBSim could not load {model}")
-        return _fly(fdm, grid, track, profile, deck, mach, engine_count, n_thrust, n_tanks, dt,
+        return _fly(fdm, grid, track, profile, deck, mach, fcs, engine_count, n_thrust, n_tanks, dt,
                     record_every, n_max, n_up_min, math.radians(bank_max_deg), max_time,
                     {**GAINS, **(gains or {})})
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
 
-def _fly(fdm, grid, track, prof, deck, mach_cmd, engine_count, n_thrust, n_tanks, dt,
+def _fly(fdm, grid, track, prof, deck, mach_cmd, fcs, engine_count, n_thrust, n_tanks, dt,
          record_every, n_max, n_up_min, bank_max, max_time, k):
     S, X, Y = track.s, track.x, track.y
     course = track.course
@@ -188,12 +195,16 @@ def _fly(fdm, grid, track, prof, deck, mach_cmd, engine_count, n_thrust, n_tanks
         n_meas = fdm["accelerations/Nz"]
         # inner loops
         p_cmd = max(min(k["k_phi"] * (phi_cmd - phi), k["p_max"]), -k["p_max"])
-        fdm["fcs/aileron-cmd-norm"] = max(min(p_cmd * 0.31821, 1.0), -1.0)
-        n_err = n_cmd - n_meas
-        stick = -(k["k_n"] * n_err + k["ki_n"] * n_int) - 0.11 * (n_cmd - 1.0)
-        if -1.0 < stick < 0.44 or stick * n_err > 0:     # anti-windup
-            n_int += n_err * dt
-        fdm["fcs/elevator-cmd-norm"] = max(min(stick, 0.44), -1.0)
+        if fcs == "rate-g":
+            fdm["fcs/roll-rate-cmd-rps"] = p_cmd
+            fdm["fcs/nz-cmd"] = n_cmd
+        else:
+            fdm["fcs/aileron-cmd-norm"] = max(min(p_cmd * 0.31821, 1.0), -1.0)
+            n_err = n_cmd - n_meas
+            stick = -(k["k_n"] * n_err + k["ki_n"] * n_int) - 0.11 * (n_cmd - 1.0)
+            if -1.0 < stick < 0.44 or stick * n_err > 0:     # anti-windup
+                n_int += n_err * dt
+            fdm["fcs/elevator-cmd-norm"] = max(min(stick, 0.44), -1.0)
         m_err = mach_cmd - mach
         raw = p0 + k["k_mach"] * m_err + k["ki_mach"] * (mach_int + m_err * dt)
         if 0.0 < raw < 1.0 or raw * m_err < 0:

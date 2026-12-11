@@ -559,7 +559,7 @@ def main(argv=None):
          "optimisation, re-solved in flight against drag and wind.", "stats": land},
         {"href": "f16.html", "title": "F-16 flight", "text": "JSBSim F-16 airframe flown on an AeroSim "
          "turbojet deck by an altitude, Mach and heading autopilot.", "stats": f16s},
-        {"href": "terrain.html", "title": "Terrain flights", "text": "The JSBSim F-16 terrain-following at "
+        {"href": "terrain.html", "title": "Terrain flights", "text": "The JSBSim F-16 and a notional Burevestnik terrain-following at "
          "100 m through Lysefjorden and across Novaya Zemlya, on Kartverket and Copernicus terrain.",
          "stats": terrain_stats()},
         {"href": "hybrid.html", "title": "Hybrid sounding rocket", "text": "N2O / HTPB hybrid with tank "

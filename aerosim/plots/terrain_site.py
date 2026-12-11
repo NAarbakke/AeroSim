@@ -8,7 +8,8 @@ results site (``site.py``).
 as int16 in steps of 0.25 m with a bit-packed water mask, and the browser builds the mesh:
 vertex colours from a height ramp blended to rock on steep slopes, water where the model is
 flat. ``models``: [{"name", "flight": FlightResult from ``terrain.flight.fly_route``,
-"track": Track, "profile": Profile}]; positions are in the grid frame (x east, y north of
+"track": Track, "profile": Profile, "craft": "f16" | "burevestnik" (the 3D model, default f16),
+"nuclear": bool (no fuel burnt)}]; positions are in the grid frame (x east, y north of
 the grid centre, m), headings from grid north.
 """
 
@@ -40,29 +41,66 @@ def _b64(a: np.ndarray) -> str:
 
 AIRCRAFT_CREDIT = ('F-16 model: "F-16 Fighter Jet" by iedalton (Sketchfab), CC BY 4.0, '
                    "scaled to 15.06 m")
+BUREVESTNIK_CREDIT = ("Burevestnik model: AeroSim/AnimationStudio procedural model after Hecla & Kemp's "
+                      "photogrammetry (MIT)")
+# per 3D model: the window behind the aftmost point that holds the nozzle exit, exhaust glow
+# (radius, length, m), fin-light radius, which fin tip carries it (up: highest point, down: lowest,
+# the Burevestnik's ventral fin) and the nose camera (m, model frame)
+CRAFTS = {"f16": {"tail": 0.3, "glow": [0.42, 2.4], "tag": 0.25, "fin": "up", "eye": [5.2, 1.1, 0.0]},
+          "burevestnik": {"tail": 0.04, "glow": [0.12, 0.9], "tag": 0.12, "fin": "down", "eye": [4.3, 0.42, 0.0]}}
 
 
-def _aircraft() -> dict:
-    """The F-16 GLB (``data/f16``, see its ATTRIBUTION.md) for the page, with the nozzle and fin
+def _positions(doc: dict, binary: bytes) -> np.ndarray:
+    """All vertex positions of a GLB (float, or 16-bit quantized under the node scale)."""
+    pts = []
+    for node in doc["nodes"]:
+        k = np.asarray(node.get("scale", [1, 1, 1]), float)
+        for p in doc["meshes"][node["mesh"]]["primitives"]:
+            a = doc["accessors"][p["attributes"]["POSITION"]]
+            v = doc["bufferViews"][a["bufferView"]]
+            if a["componentType"] == 5126:
+                P = np.frombuffer(binary, "<f4", a["count"] * 3, v["byteOffset"]).reshape(-1, 3)
+            else:                                   # KHR_mesh_quantization: SHORT normalized
+                st = v.get("byteStride", 6) // 2
+                P = np.frombuffer(binary, "<i2", a["count"] * st, v["byteOffset"]).reshape(-1, st)[:, :3] / 32767
+            pts.append(P * k)
+    return np.vstack(pts)
+
+
+def _aircraft(name: str = "f16") -> dict:
+    """A 3D model for the page (``data/<name>``, see its ATTRIBUTION.md), with the nozzle and fin
     tip read from its vertices (for the exhaust glow and the route-coloured fin light)."""
     import json
     import struct
     from importlib import resources
-    glb = resources.files("aerosim.plots").joinpath("data/f16/f16.glb").read_bytes()
+    glb = resources.files("aerosim.plots").joinpath(f"data/{name}/{name}.glb").read_bytes()
     n = struct.unpack_from("<I", glb, 12)[0]
-    doc = json.loads(glb[20:20 + n])
-    binary = glb[20 + n + 8:]
-    pts = []
-    for p in doc["meshes"][0]["primitives"]:
-        a = doc["accessors"][p["attributes"]["POSITION"]]
-        v = doc["bufferViews"][a["bufferView"]]
-        pts.append(np.frombuffer(binary, "<f4", a["count"] * 3, v["byteOffset"]).reshape(-1, 3))
-    P = np.vstack(pts)
-    tail = P[P[:, 0] < P[:, 0].min() + 0.3]
-    fin = P[np.argmax(P[:, 1])]
+    P = _positions(json.loads(glb[20:20 + n]), glb[20 + n + 8:])
+    c = CRAFTS[name]
+    tail = P[P[:, 0] < P[:, 0].min() + c["tail"]]
+    fin = P[np.argmax(P[:, 1])] if c["fin"] == "up" else P[np.argmin(P[:, 1])]
     return {"glb": base64.b64encode(glb).decode("ascii"),
-            "nozzle": [round(float(P[:, 0].min()), 2), round(float(tail[:, 1].mean()), 2)],
-            "fin": [round(float(fin[0]), 2), round(float(fin[1]), 2), 0.0]}
+            "nozzle": [round(float(P[:, 0].min()), 2), round(float(tail[:, 1].mean()), 3)],
+            "fin": [round(float(fin[0]), 2), round(float(fin[1]), 2), 0.0],
+            "glow": c["glow"], "tag": c["tag"], "eye": c["eye"]}
+
+
+def _model_notes(crafts) -> str:
+    out = ""
+    if "f16" in crafts:
+        out += """<p class="note">"F-16 Fighter Jet" by
+  <a href="https://sketchfab.com/iedalton">iedalton</a>, from
+  <a href="https://sketchfab.com/3d-models/f-16-fighter-jet-d84491f443384ee488593cc6f0f0839e">Sketchfab</a>,
+  licensed <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Scaled uniformly to the real
+  15.06 m length; the model is stylised, so its wing spans 13.7 m (real: 9.96 m). The flight
+  dynamics are JSBSim's F-16, not this shape.</p>"""
+    if "burevestnik" in crafts:
+        out += """<p class="note">Burevestnik: a procedural model (AeroSim / AnimationStudio) at true size,
+  after the photogrammetric reconstruction by Hecla and Kemp (MIT), Table 1. Seams, intake, nozzle
+  and paint are interpretation. It flies on AeroSim's own JSBSim model of the missile, built from the
+  same paper's mass, wing area and drag polar; its stability and control data are textbook estimates,
+  so the flight is notional.</p>"""
+    return out
 
 
 def hillshade_png(grid, ramp: str, width: int = 520, water=None) -> str:
@@ -96,7 +134,7 @@ def _pack_flight(m: dict, color: str, max_points: int = 5000, prof_points: int =
     pi = _thin(pr.s.size, prof_points)
     fi = _thin(f.time.size, prof_points)
     return {
-        "name": m["name"], "color": color, "t": _r(f.time[idx], 2),
+        "name": m["name"], "color": color, "craft": m.get("craft", "f16"), "t": _r(f.time[idx], 2),
         "x": _r(p[:, 0], 1), "y": _r(p[:, 1], 1), "z": _r(p[:, 2], 1),
         "att": {"pitch": _r(me["pitch_deg"][idx], 1), "roll": _r(me["roll_deg"][idx], 1),
                 "heading": _r(me["heading_deg"][idx], 1)},
@@ -132,7 +170,7 @@ def flight_stats(m: dict) -> dict[str, str]:
             "cross-track (max), m": f"{np.abs(me['cross_track']).max():.0f}",
             "load factor, g": f"{me['nz'].min():.1f} … {me['nz'].max():.1f}".replace("-0.0", "0.0"),
             "bank (max), °": f"{np.abs(me['roll_deg']).max():.0f}",
-            "fuel used, kg": f"{me['fuel_used']:.0f}",
+            "fuel used, kg": "none (nuclear)" if m.get("nuclear") else f"{me['fuel_used']:.0f}",
             "outcome": me["status"]}
 
 
@@ -297,17 +335,21 @@ gsel.onchange = () => setGround(gsel.value);
   gsel.value = start; setGround(start);
 }
 
-// ---------- aircraft: the glTF F-16 (true size, nose +x, origin near the CG) ----------
-let F16 = null;
-if (D.aircraft) try { F16 = (await new GLTFLoader().parseAsync(b64(D.aircraft.glb).buffer, "")).scene; }
-  catch (e) { console.warn("F-16 glTF failed to load, using the simple shape", e); }
-function f16(color) {
-  if (!F16) return simpleF16(color);
-  const g = new THREE.Group(); g.add(F16.clone(true));
-  const glow = new THREE.Mesh(new THREE.ConeGeometry(0.42, 2.4, 12, 1, true), new THREE.MeshBasicMaterial({color: 0xffb347, transparent: true, opacity: 0.8}));
-  glow.rotation.z = Math.PI / 2; glow.position.set(D.aircraft.nozzle[0] - 1.2, D.aircraft.nozzle[1], 0); g.add(glow); g.glow = glow;
-  const tag = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 8), new THREE.MeshBasicMaterial({color}));   // route colour:
-  tag.position.fromArray(D.aircraft.fin); g.add(tag);                                                       // a light on the fin tip
+// ---------- aircraft: glTF models (true size, nose +x, origin near the CG), one per kind ----------
+const CRAFT = {};
+for (const [k, A] of Object.entries(D.aircraft || {}))
+  try { CRAFT[k] = (await new GLTFLoader().parseAsync(b64(A.glb).buffer, "")).scene; }
+  catch (e) { console.warn(k + " glTF failed to load, using the simple shape", e); }
+function craft(kind, color) {
+  const A = D.aircraft[kind];
+  if (!CRAFT[kind]) return simpleF16(color);
+  const g = new THREE.Group(); g.add(CRAFT[kind].clone(true));
+  const [gr, gl] = A.glow;
+  const glow = new THREE.Mesh(new THREE.ConeGeometry(gr, gl, 12, 1, true), new THREE.MeshBasicMaterial({color: 0xffb347, transparent: true, opacity: 0.8}));
+  glow.rotation.z = Math.PI / 2; glow.position.set(A.nozzle[0] - gl / 2, A.nozzle[1], 0); g.add(glow); g.glow = glow;
+  const tag = new THREE.Mesh(new THREE.SphereGeometry(A.tag, 12, 8), new THREE.MeshBasicMaterial({color}));   // route colour:
+  tag.position.fromArray(A.fin); g.add(tag);                                                               // a light on the fin tip
+  g.eye = A.eye;
   return g;
 }
 // fallback: an F-16-like shape from primitives
@@ -326,6 +368,7 @@ function simpleF16(color) {
   g.add(plan([[-3.8, 0.6], [-5.6, 2.7], [-6.4, 2.7], [-6.2, 0.6], [-6.2, -0.6], [-6.4, -2.7], [-5.6, -2.7], [-3.8, -0.6]], mat, -0.2));
   const fs = new THREE.Shape(); fs.moveTo(-2.6, 0.5); fs.lineTo(-5.6, 4.0); fs.lineTo(-6.6, 4.0); fs.lineTo(-6.3, 0.5); fs.closePath();
   g.add(new THREE.Mesh(new THREE.ShapeGeometry(fs), acc));                                             // fin, model colour
+  g.eye = [5.2, 1.1, 0];
   const intake = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.8, 1.0), mat); intake.position.set(2.2, -0.75, 0); g.add(intake);
   const glow = new THREE.Mesh(new THREE.ConeGeometry(0.42, 2.4, 12, 1, true), new THREE.MeshBasicMaterial({color: 0xffb347, transparent: true, opacity: 0.8}));
   glow.rotation.z = Math.PI / 2; glow.position.x = -6.3; g.add(glow); g.glow = glow;
@@ -341,7 +384,7 @@ for (const m of M) {
     return new THREE.Line(g, new THREE.LineBasicMaterial({color: m.color, transparent: true, opacity: opa})); };
   m.ghost = line(m.p3, 0.35); m.line = line(m.p3, 1); m.gtrack = line(m.g3, 0.55);
   world.add(m.ghost, m.line, m.gtrack);
-  m.craft = f16(m.color); scene.add(m.craft);
+  m.craft = craft(m.craft, m.color); scene.add(m.craft);
   m.drop = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
     new THREE.LineDashedMaterial({color: 0xffffff, dashSize: 8, gapSize: 6, transparent: true, opacity: 0.7}));
   m.shadow = new THREE.Mesh(new THREE.RingGeometry(6, 10, 24), new THREE.MeshBasicMaterial({color: 0x000000, transparent: true, opacity: 0.45, side: THREE.DoubleSide}));
@@ -424,7 +467,7 @@ function cameraFrame(dt) {
     camera.position.copy(chase.pos); camera.up.set(0, 1, 0).applyQuaternion(q);
     camera.lookAt(p.clone().add(new THREE.Vector3(80, 0, 0).applyQuaternion(q)));
   } else if (mode === "cockpit") {
-    const q = camQuat(g, true), off = new THREE.Vector3(5.2, 1.1, 0).applyQuaternion(g.quaternion);
+    const q = camQuat(g, true), off = new THREE.Vector3(...g.eye).applyQuaternion(g.quaternion);
     camera.position.copy(p).add(off); camera.quaternion.copy(q).multiply(qCock);
   } else {
     chase.pos = null;
@@ -585,10 +628,12 @@ def terrain_replay_html(grid, models: list[dict], *, title: str, subtitle: str =
         "minimap": hillshade_png(grid, ramp, 420, w),
         "mapBox": [float(grid.x[0]), float(grid.x[-1]), float(grid.y[0]), float(grid.y[-1])],
         "mapAspect": float((grid.y[-1] - grid.y[0]) / (grid.x[-1] - grid.x[0])),
-        "aircraft": _aircraft(),
+        "aircraft": {k: _aircraft(k) for k in dict.fromkeys(m.get("craft", "f16") for m in models)},
         "grounds": [dict(g) for g in grounds],
     }
-    attribution = f"{attribution}  ·  {AIRCRAFT_CREDIT}" if attribution else AIRCRAFT_CREDIT
+    crafts = {m.get("craft", "f16") for m in models}
+    credit = "  ·  ".join(c for k, c in (("f16", AIRCRAFT_CREDIT), ("burevestnik", BUREVESTNIK_CREDIT)) if k in crafts)
+    attribution = f"{attribution}  ·  {credit}" if attribution else credit
     stats = [flight_stats(m) for m in models]
     rows = "".join(f"<tr><td>{html.escape(k)}</td>" + "".join(f"<td>{html.escape(s[k])}</td>" for s in stats)
                    + "</tr>" for k in stats[0])
@@ -598,7 +643,7 @@ def terrain_replay_html(grid, models: list[dict], *, title: str, subtitle: str =
  <div id="scene"><div id="labels"></div><div id="glegend" aria-label="Land cover legend"></div><div id="hud"><h1>{html.escape(title)}</h1><p>{html.escape(subtitle)}</p></div>
   <div id="clock">T+0<small>&nbsp;</small></div><div id="attr">{html.escape(attribution)}</div></div>
  <div id="side">{_subnav(subnav, here)}<div id="cards"></div>
-  <h3>Map</h3><canvas id="mini" aria-label="Shaded-relief map with both routes; click to jump"></canvas>
+  <h3>Map</h3><canvas id="mini" aria-label="Shaded-relief map with the routes; click to jump"></canvas>
   <p class="note">Click the map to jump to that point of the selected flight.</p>
   <h3>Profile along the route</h3><div class="legend" id="lg-prof"></div><div class="cw"><canvas class="chart t" id="prof"></canvas></div>
   <h3>Height above ground (m)</h3><div class="legend" id="lg-agl"></div><canvas class="chart t" id="agl"></canvas>
@@ -606,12 +651,7 @@ def terrain_replay_html(grid, models: list[dict], *, title: str, subtitle: str =
   <h3>Load factor (g)</h3><div class="legend" id="lg-nz"></div><canvas class="chart t" id="nz"></canvas>
   <h3>Flight summary</h3><table><tr><th></th>{head}</tr>{rows}</table>
   {notes}
-  <h3>Aircraft model</h3><p class="note">"F-16 Fighter Jet" by
-  <a href="https://sketchfab.com/iedalton">iedalton</a>, from
-  <a href="https://sketchfab.com/3d-models/f-16-fighter-jet-d84491f443384ee488593cc6f0f0839e">Sketchfab</a>,
-  licensed <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Scaled uniformly to the real
-  15.06 m length; the model is stylised, so its wing spans 13.7 m (real: 9.96 m). The flight
-  dynamics are JSBSim's F-16, not this shape.</p>
+  <h3>Aircraft models</h3>{_model_notes(crafts)}
  </div>
  <div id="bar"><button id="play" aria-label="Play or pause">Play</button>
   <select id="rate" aria-label="Time scale"></select>
@@ -660,9 +700,10 @@ def terrain_hub_html(regions: list[dict], validation: list[dict], *, pages: list
     cards = "".join(f"""<a class="region" href="{r['href']}"><img src="{r['img']}" alt="Shaded relief of {html.escape(r['title'])}">
 <div><h3>{html.escape(r['title'])}</h3><p>{r['text']}</p></div></a>""" for r in regions)
     vrows = "".join(f"<tr><td>{html.escape(v['label'])}</td><td>{html.escape(v['value'])}</td></tr>" for v in validation)
-    body = f"""<main><h1>F-16 low-level flights over real terrain</h1>
+    body = f"""<main><h1>Low-level flights over real terrain</h1>
 <p>The JSBSim F-16 airframe, on an AeroSim turbojet deck, flies terrain-following routes at 100 m above
-the ground through a Norwegian fjord and across Novaya Zemlya. Terrain heights come from Kartverket's
+the ground through a Norwegian fjord and across Novaya Zemlya. A notional Burevestnik cruise missile,
+in AeroSim's own JSBSim model of it, flies the low-ground route in each region as well. Terrain heights come from Kartverket's
 national laser-scanned terrain model and the Copernicus 30 m elevation model. Each route is planned
 on those heights, and JSBSim is given the real ground height under the aircraft every step.</p>
 <div class="grid">{cards}</div>
