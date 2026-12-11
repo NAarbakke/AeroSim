@@ -1,0 +1,357 @@
+<?xml version="1.0"?>
+<!--
+  Burevestnik (9M730), notional: a JSBSim model built by AeroSim from open-source estimates only.
+
+  Geometry, mass and drag follow Hecla & Kemp (MIT), "Modeling the Performance of the Burevestnik":
+    Table 1  length 9.51 m, section 0.846 x 0.561 m, span 5.60 m, mean chord 0.595 m, sweep 14.8 deg,
+             ventral fin 1.18 m x 0.393 m, horizontal tail 2.38 m span x 0.393 m
+    Fig. 6   wing reference area 2.77 m^2
+    S. 3.3   system mass 3340 +- 804 kg (no fuel: nuclear heat, so the mass is constant)
+    Fig. 5   drag polar at Mach 0.85: CDmin 0.0364 (Table 2); CD - CDmin = 0.045 CL^2 + 0.020 CL^4 fits
+             the published points to CL 1.2. CLmax 0.9 - 1.3 (Fig. 6 caption): 1.15 is used here.
+  The paper gives no stability or control data. Lift slope, static margin, damping and control
+  derivatives are AeroSim's textbook estimates (DATCOM-style: Helmbold lift slope, tail volume
+  coefficients), sized for a statically stable bank-to-turn cruise missile. They are not
+  measured values and the flight is notional.
+
+  Frame: structural x aft from the nose tip, y right, z up (metres). The CG is put 10 % of the mean
+  chord behind the wing-body quarter-chord point.
+
+  Flight control (the model's own FCS, a missile autopilot): the guidance writes
+    fcs/roll-rate-cmd-rps  roll rate command (rad/s)    -> aileron, gain-scheduled on dynamic pressure
+    fcs/nz-cmd             load factor command (g)       -> elevator, PI on accelerations/Nz plus pitch damping
+  and sideslip is held near zero by the rudder on the ventral fin.
+  Propulsion: a placeholder engine; AeroSim replaces it with an external thrust from its engine deck.
+-->
+<fdm_config name="Burevestnik" version="2.0" release="ALPHA">
+
+  <fileheader>
+    <author>AeroSim</author>
+    <description>Notional nuclear-powered cruise missile after Hecla and Kemp (open-source estimates)</description>
+    <reference refID="Hecla-Kemp" author="Hecla, Kemp" title="Modeling the Performance of the Burevestnik" date="2025"/>
+  </fileheader>
+
+  <metrics>
+    <wingarea unit="M2"> 2.77 </wingarea>
+    <wingspan unit="M"> 5.60 </wingspan>
+    <chord unit="M"> 0.595 </chord>
+    <htailarea unit="M2"> 0.935 </htailarea>
+    <htailarm unit="M"> 4.60 </htailarm>
+    <vtailarea unit="M2"> 0.464 </vtailarea>
+    <vtailarm unit="M"> 4.70 </vtailarm>
+    <location name="AERORP" unit="M"> <x> 4.385 </x> <y> 0 </y> <z> 0 </z> </location>
+    <location name="EYEPOINT" unit="M"> <x> 0.5 </x> <y> 0 </y> <z> 0 </z> </location>
+    <location name="VRP" unit="M"> <x> 4.325 </x> <y> 0 </y> <z> 0 </z> </location>
+  </metrics>
+
+  <mass_balance>
+    <!-- slender body (about 2,900 kg) plus two wings (about 110 kg each at 1.3 m) -->
+    <ixx unit="KG*M2"> 700 </ixx>
+    <iyy unit="KG*M2"> 20000 </iyy>
+    <izz unit="KG*M2"> 20400 </izz>
+    <emptywt unit="KG"> 3340 </emptywt>
+    <location name="CG" unit="M"> <x> 4.325 </x> <y> 0 </y> <z> 0 </z> </location>
+  </mass_balance>
+
+  <ground_reactions>
+    <contact type="STRUCTURE" name="NOSE">
+      <location unit="M"> <x> 0.1 </x> <y> 0 </y> <z> -0.1 </z> </location>
+      <static_friction> 0.5 </static_friction> <dynamic_friction> 0.5 </dynamic_friction>
+      <spring_coeff unit="LBS/FT"> 50000 </spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC"> 10000 </damping_coeff>
+    </contact>
+    <contact type="STRUCTURE" name="BELLY">
+      <location unit="M"> <x> 6.6 </x> <y> 0 </y> <z> -0.43 </z> </location>
+      <static_friction> 0.5 </static_friction> <dynamic_friction> 0.5 </dynamic_friction>
+      <spring_coeff unit="LBS/FT"> 50000 </spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC"> 10000 </damping_coeff>
+    </contact>
+    <contact type="STRUCTURE" name="FIN">
+      <location unit="M"> <x> 9.3 </x> <y> 0 </y> <z> -1.2 </z> </location>
+      <static_friction> 0.5 </static_friction> <dynamic_friction> 0.5 </dynamic_friction>
+      <spring_coeff unit="LBS/FT"> 50000 </spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC"> 10000 </damping_coeff>
+    </contact>
+  </ground_reactions>
+
+  <propulsion>
+    <engine file="burevestnik_placeholder">
+      <location unit="M"> <x> 9.4 </x> <y> 0 </y> <z> 0.005 </z> </location>
+      <thruster file="direct">
+        <location unit="M"> <x> 9.6 </x> <y> 0 </y> <z> 0.005 </z> </location>
+      </thruster>
+    </engine>
+  </propulsion>
+
+  <flight_control name="Burevestnik autopilot">
+    <property value="0">fcs/roll-rate-cmd-rps</property>
+    <property value="1">fcs/nz-cmd</property>
+
+    <channel name="Schedule">
+      <!-- gains are sized at Mach 0.7 at sea level (qbar 727 psf) and scaled by 1/qbar -->
+      <fcs_function name="fcs/qbar-schedule">
+        <function>
+          <quotient> <value> 727 </value> <max> <property>aero/qbar-psf</property> <value> 150 </value> </max> </quotient>
+        </function>
+      </fcs_function>
+    </channel>
+
+    <channel name="Roll">
+      <summer name="fcs/roll-rate-error">
+        <input>fcs/roll-rate-cmd-rps</input>
+        <input>-velocities/p-rad_sec</input>
+      </summer>
+      <fcs_function name="fcs/aileron-cmd-rad">
+        <function>
+          <product>
+            <property>fcs/qbar-schedule</property>
+            <sum>
+              <product> <value> 0.038 </value> <property>fcs/roll-rate-cmd-rps</property> </product>
+              <product> <value> 0.08 </value> <property>fcs/roll-rate-error</property> </product>
+            </sum>
+          </product>
+        </function>
+        <clipto> <min> -0.35 </min> <max> 0.35 </max> </clipto>
+      </fcs_function>
+      <actuator name="fcs/aileron-pos-rad">
+        <input>fcs/aileron-cmd-rad</input>
+        <lag> 30 </lag>
+        <rate_limit> 4.0 </rate_limit>
+        <clipto> <min> -0.35 </min> <max> 0.35 </max> </clipto>
+      </actuator>
+    </channel>
+
+    <channel name="Pitch">
+      <!-- the lift coefficient the command needs, held below 1.0 (an angle-of-attack limiter short of CLmax) -->
+      <fcs_function name="fcs/cl-required">
+        <function>
+          <quotient>
+            <product> <property>fcs/nz-cmd</property> <property>inertia/weight-lbs</property> </product>
+            <product> <max> <property>aero/qbar-psf</property> <value> 150 </value> </max> <property>metrics/Sw-sqft</property> </product>
+          </quotient>
+        </function>
+        <clipto> <min> -0.6 </min> <max> 1.0 </max> </clipto>
+      </fcs_function>
+      <fcs_function name="fcs/nz-cmd-limited">
+        <function>
+          <quotient>
+            <product> <property>fcs/cl-required</property> <max> <property>aero/qbar-psf</property> <value> 150 </value> </max> <property>metrics/Sw-sqft</property> </product>
+            <property>inertia/weight-lbs</property>
+          </quotient>
+        </function>
+      </fcs_function>
+      <!-- feed-forward: the elevator that trims the airframe at that lift coefficient (inverse of the Cm model below) -->
+      <fcs_function name="fcs/elevator-ff-rad">
+        <function>
+          <sum> <value> -0.0125 </value> <product> <value> -0.025 </value> <difference> <property>fcs/cl-required</property> <value> 0.15 </value> </difference> </product> </sum>
+        </function>
+      </fcs_function>
+      <summer name="fcs/nz-error">
+        <input>fcs/nz-cmd-limited</input>
+        <input>-accelerations/Nz</input>
+      </summer>
+      <pid name="fcs/nz-pi">
+        <input>fcs/nz-error</input>
+        <kp> -0.004 </kp>
+        <ki> -0.006 </ki>
+        <kd> 0 </kd>
+        <clipto> <min> -0.1 </min> <max> 0.1 </max> </clipto>
+      </pid>
+      <fcs_function name="fcs/elevator-cmd-rad">
+        <function>
+          <sum>
+            <property>fcs/elevator-ff-rad</property>
+            <product>
+              <property>fcs/qbar-schedule</property>
+              <sum>
+                <property>fcs/nz-pi</property>
+                <product> <value> 0.06 </value> <property>velocities/q-rad_sec</property> </product>
+              </sum>
+            </product>
+          </sum>
+        </function>
+        <clipto> <min> -0.35 </min> <max> 0.35 </max> </clipto>
+      </fcs_function>
+      <actuator name="fcs/elevator-pos-rad">
+        <input>fcs/elevator-cmd-rad</input>
+        <lag> 30 </lag>
+        <rate_limit> 4.0 </rate_limit>
+        <clipto> <min> -0.35 </min> <max> 0.35 </max> </clipto>
+      </actuator>
+    </channel>
+
+    <channel name="Yaw">
+      <fcs_function name="fcs/rudder-cmd-rad">
+        <function>
+          <product>
+            <property>fcs/qbar-schedule</property>
+            <sum>
+              <product> <value> -1.2 </value> <property>aero/beta-rad</property> </product>
+              <product> <value> 0.15 </value> <property>velocities/r-rad_sec</property> </product>
+            </sum>
+          </product>
+        </function>
+        <clipto> <min> -0.35 </min> <max> 0.35 </max> </clipto>
+      </fcs_function>
+      <actuator name="fcs/rudder-pos-rad">
+        <input>fcs/rudder-cmd-rad</input>
+        <lag> 30 </lag>
+        <rate_limit> 4.0 </rate_limit>
+        <clipto> <min> -0.35 </min> <max> 0.35 </max> </clipto>
+      </actuator>
+    </channel>
+  </flight_control>
+
+  <aerodynamics>
+    <!-- lift slope (per rad, on the 2.77 m^2 reference area) against Mach: Helmbold with Prandtl-Glauert -->
+    <function name="aero/CLalpha">
+      <table>
+        <independentVar>velocities/mach</independentVar>
+        <tableData>
+          0.0   6.6
+          0.3   6.8
+          0.5   7.0
+          0.7   7.4
+          0.8   7.7
+          0.9   8.0
+          1.0   7.4
+        </tableData>
+      </table>
+    </function>
+    <!-- lift curve: CL0 0.15 plus the slope, capped at CLmax 1.15 with a gentle stall beyond -->
+    <function name="aero/CL-basic">
+      <max>
+        <min>
+          <sum> <value> 0.15 </value> <product> <property>aero/CLalpha</property> <property>aero/alpha-rad</property> </product> </sum>
+          <table>
+            <independentVar>aero/alpha-rad</independentVar>
+            <tableData>
+              -1.57  1.15
+               0.15  1.15
+               0.20  1.12
+               0.30  0.95
+               0.60  0.80
+               1.57  0.00
+            </tableData>
+          </table>
+        </min>
+        <table>
+          <independentVar>aero/alpha-rad</independentVar>
+          <tableData>
+            -1.57   0.00
+            -0.60  -0.80
+            -0.20  -1.00
+             1.57  -1.00
+          </tableData>
+        </table>
+      </max>
+    </function>
+
+    <axis name="LIFT">
+      <function name="aero/coefficient/CL">
+        <description>Lift: basic lift curve, elevator, pitch rate</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <sum>
+            <property>aero/CL-basic</property>
+            <product> <value> 0.6 </value> <property>fcs/elevator-pos-rad</property> </product>
+            <product> <value> 9.0 </value> <property>aero/ci2vel</property> <property>velocities/q-aero-rad_sec</property> </product>
+          </sum>
+        </product>
+      </function>
+    </axis>
+
+    <axis name="DRAG">
+      <function name="aero/coefficient/CD">
+        <description>Drag: Hecla and Kemp polar (Fig. 5) with a drag rise past Mach 0.85, sideslip and control drag</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <sum>
+            <table>
+              <independentVar>velocities/mach</independentVar>
+              <tableData>
+                0.0   0.0364
+                0.80  0.0364
+                0.85  0.0380
+                0.90  0.0480
+                0.95  0.0700
+                1.00  0.1000
+              </tableData>
+            </table>
+            <product> <value> 0.045 </value> <property>aero/cl-squared</property> </product>
+            <product> <value> 0.020 </value> <property>aero/cl-squared</property> <property>aero/cl-squared</property> </product>
+            <product> <value> 0.30 </value> <property>aero/beta-rad</property> <property>aero/beta-rad</property> </product>
+            <product> <value> 0.10 </value> <property>fcs/elevator-pos-rad</property> <property>fcs/elevator-pos-rad</property> </product>
+          </sum>
+        </product>
+      </function>
+    </axis>
+
+    <axis name="SIDE">
+      <function name="aero/coefficient/CY">
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <sum>
+            <product> <value> -0.60 </value> <property>aero/beta-rad</property> </product>
+            <product> <value> 0.15 </value> <property>fcs/rudder-pos-rad</property> </product>
+          </sum>
+        </product>
+      </function>
+    </axis>
+
+    <axis name="ROLL">
+      <function name="aero/coefficient/Cl">
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <sum>
+            <product> <value> -0.05 </value> <property>aero/beta-rad</property> </product>
+            <product> <value> -0.65 </value> <property>aero/bi2vel</property> <property>velocities/p-aero-rad_sec</property> </product>
+            <product> <value> 0.10 </value> <property>aero/bi2vel</property> <property>velocities/r-aero-rad_sec</property> </product>
+            <product> <value> 0.20 </value> <property>fcs/aileron-pos-rad</property> </product>
+            <product> <value> 0.01 </value> <property>fcs/rudder-pos-rad</property> </product>
+          </sum>
+        </product>
+      </function>
+    </axis>
+
+    <axis name="PITCH">
+      <function name="aero/coefficient/Cm">
+        <description>Pitch: 10 % static margin on the linear lift slope (so it holds past the stall), aft-loaded section, tail damping and elevator</description>
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/cbarw-ft</property>
+          <sum>
+            <value> -0.05 </value>
+            <product> <value> -0.10 </value> <property>aero/CLalpha</property> <property>aero/alpha-rad</property> </product>
+            <product> <value> -140 </value> <property>aero/ci2vel</property> <property>velocities/q-aero-rad_sec</property> </product>
+            <product> <value> -4.0 </value> <property>fcs/elevator-pos-rad</property> </product>
+          </sum>
+        </product>
+      </function>
+    </axis>
+
+    <axis name="YAW">
+      <function name="aero/coefficient/Cn">
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/bw-ft</property>
+          <sum>
+            <product> <value> 0.15 </value> <property>aero/beta-rad</property> </product>
+            <product> <value> -0.40 </value> <property>aero/bi2vel</property> <property>velocities/r-aero-rad_sec</property> </product>
+            <product> <value> -0.05 </value> <property>aero/bi2vel</property> <property>velocities/p-aero-rad_sec</property> </product>
+            <product> <value> -0.12 </value> <property>fcs/rudder-pos-rad</property> </product>
+            <product> <value> -0.01 </value> <property>fcs/aileron-pos-rad</property> </product>
+          </sum>
+        </product>
+      </function>
+    </axis>
+  </aerodynamics>
+
+</fdm_config>

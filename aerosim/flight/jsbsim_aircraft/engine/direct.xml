@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<!-- Thrust is computed directly by the engine (as JSBSim's own engine/direct.xml) -->
+<direct name="Direct">
+</direct>

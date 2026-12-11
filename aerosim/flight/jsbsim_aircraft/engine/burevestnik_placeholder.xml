@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<!-- Placeholder: AeroSim shuts this engine down and applies the thrust of its own engine deck
+     as an external force at the thruster (aerosim.flight.adapters.jsbsim_sim.prepare_aircraft). -->
+<electric_engine name="burevestnik_placeholder">
+  <power unit="WATTS"> 0 </power>
+</electric_engine>

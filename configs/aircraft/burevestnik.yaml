@@ -1,0 +1,22 @@
+# Notional Burevestnik (Hecla & Kemp, MIT): AeroSim's own JSBSim airframe
+# (aerosim/flight/jsbsim_aircraft/aircraft/burevestnik) on a direct-cycle nuclear turbojet deck.
+# The reactor replaces the burner: the deck's heat comes from fission, so the deck burns no fuel
+# (fuel_flow is zeroed) and the mass stays at 3,340 kg. Needs: pip install -e '.[aircraft]'
+kind: aircraft
+
+propulsion:
+  backend: turbojet          # the built-in cycle, with the reactor as the burner
+  pressure_ratio: 6
+  tt4_max: 1150              # K, reactor outlet (paper: fuel 1200-1600 K)
+  tt4_idle: 650
+  burner_pressure_ratio: 0.9 # core pressure drop
+  airflow_sls: 10.8          # kg/s: 6.5 kN at Mach 0.6, sea level (Fig. 6: max continuous at 3,340 kg)
+
+propulsion_deck:
+  nuclear: true              # zero fuel flow
+  powers: [0.0, 0.5, 1.0]
+
+vehicle:
+  jsbsim_model: burevestnik
+  fcs: rate-g                # the model's own missile autopilot (fly_route)
+  engine_count: 1
