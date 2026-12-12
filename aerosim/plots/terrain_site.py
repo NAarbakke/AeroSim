@@ -46,8 +46,8 @@ BUREVESTNIK_CREDIT = ("Burevestnik model: AeroSim/AnimationStudio procedural mod
 # per 3D model: the window behind the aftmost point that holds the nozzle exit, exhaust glow
 # (radius, length, m), fin-light radius, which fin tip carries it (up: highest point, down: lowest,
 # the Burevestnik's ventral fin) and the nose camera (m, model frame)
-CRAFTS = {"f16": {"tail": 0.3, "glow": [0.42, 2.4], "tag": 0.25, "fin": "up", "eye": [5.2, 1.1, 0.0]},
-          "burevestnik": {"tail": 0.04, "glow": [0.12, 0.9], "tag": 0.12, "fin": "down", "eye": [4.3, 0.42, 0.0]}}
+CRAFTS = {"f16": {"tail": 0.3, "glow": [0.42, 2.4], "tag": 0.25, "fin": "up", "eye": [5.2, 1.1, 0.0], "view": 1.0},
+          "burevestnik": {"tail": 0.04, "glow": [0.12, 0.9], "tag": 0.12, "fin": "down", "eye": [4.3, 0.42, 0.0], "view": 0.6}}
 
 
 def _positions(doc: dict, binary: bytes) -> np.ndarray:
@@ -82,7 +82,7 @@ def _aircraft(name: str = "f16") -> dict:
     return {"glb": base64.b64encode(glb).decode("ascii"),
             "nozzle": [round(float(P[:, 0].min()), 2), round(float(tail[:, 1].mean()), 3)],
             "fin": [round(float(fin[0]), 2), round(float(fin[1]), 2), 0.0],
-            "glow": c["glow"], "tag": c["tag"], "eye": c["eye"]}
+            "glow": c["glow"], "tag": c["tag"], "eye": c["eye"], "view": c["view"]}
 
 
 def _model_notes(crafts) -> str:
@@ -134,7 +134,7 @@ def _pack_flight(m: dict, color: str, max_points: int = 5000, prof_points: int =
     pi = _thin(pr.s.size, prof_points)
     fi = _thin(f.time.size, prof_points)
     return {
-        "name": m["name"], "color": color, "craft": m.get("craft", "f16"), "t": _r(f.time[idx], 2),
+        "name": m["name"], "route": m.get("route", m["name"]), "color": color, "craft": m.get("craft", "f16"), "t": _r(f.time[idx], 2),
         "x": _r(p[:, 0], 1), "y": _r(p[:, 1], 1), "z": _r(p[:, 2], 1),
         "att": {"pitch": _r(me["pitch_deg"][idx], 1), "roll": _r(me["roll_deg"][idx], 1),
                 "heading": _r(me["heading_deg"][idx], 1)},
@@ -225,7 +225,9 @@ import * as THREE from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 const D = JSON.parse(document.getElementById("data").textContent), TK = TKC;
-const M = D.models, tEnd = Math.max(...M.map(m => m.t[m.t.length - 1]));
+const M = D.models; let tEnd = 1;
+const KINDS = {f16: "F-16", burevestnik: "Burevestnik"};
+const shown = () => M.filter(m => m.on);
 M.forEach((m, i) => { m.color = TK.series[i % TK.series.length]; });   // the run-time theme's palette
 const rad = Math.PI / 180, b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
@@ -384,7 +386,8 @@ for (const m of M) {
     return new THREE.Line(g, new THREE.LineBasicMaterial({color: m.color, transparent: true, opacity: opa})); };
   m.ghost = line(m.p3, 0.35); m.line = line(m.p3, 1); m.gtrack = line(m.g3, 0.55);
   world.add(m.ghost, m.line, m.gtrack);
-  m.craft = craft(m.craft, m.color); scene.add(m.craft);
+  m.kind = m.craft; m.view = (D.aircraft[m.kind] || {}).view || 1; m.on = true;
+  m.craft = craft(m.kind, m.color); scene.add(m.craft);
   m.drop = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
     new THREE.LineDashedMaterial({color: 0xffffff, dashSize: 8, gapSize: 6, transparent: true, opacity: 0.7}));
   m.shadow = new THREE.Mesh(new THREE.RingGeometry(6, 10, 24), new THREE.MeshBasicMaterial({color: 0x000000, transparent: true, opacity: 0.45, side: THREE.DoubleSide}));
@@ -424,7 +427,6 @@ function labels() {
 
 // ---------- cameras ----------
 const camSel = document.getElementById("cam"), who = document.getElementById("who");
-M.forEach((m, k) => who.insertAdjacentHTML("beforeend", `<option value="${k}">${m.name}</option>`));
 let mode = camSel.value, act = 0;
 const qCock = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2);
 function overview() {
@@ -438,7 +440,7 @@ function setMode() {
     camera.position.copy(p).add(new THREE.Vector3(-600, 350, 600)); }
   camera.up.set(0, 1, 0);
 }
-camSel.onchange = setMode; who.onchange = () => { act = +who.value; setMode(); };
+camSel.onchange = setMode; who.onchange = () => { act = +who.value; chase.pos = null; setMode(); };
 const chase = {pos: null}, lvl = new THREE.Quaternion();
 const fol = {roll: document.getElementById("f-roll"), pitch: document.getElementById("f-pitch"),
   yaw: document.getElementById("f-yaw")};
@@ -455,16 +457,16 @@ function camQuat(g, cockpit) {
     fol.pitch.checked ? a.pitch * rad : 0, "YZX"));
 }
 function cameraFrame(dt) {
-  const g = M[act].craft, p = g.position;
+  const g = M[act].craft, p = g.position, v = M[act].view;
   if (mode === "chase") {
     const hd = M[act].s.att.heading * rad, fw = new THREE.Vector3(Math.sin(hd), 0, -Math.cos(hd));
-    const want = p.clone().addScaledVector(fw, -90).add(new THREE.Vector3(0, 22, 0));
+    const want = fw.clone().multiplyScalar(-90 * v).add(new THREE.Vector3(0, 22 * v, 0));   // offset from the aircraft
     chase.pos = chase.pos && chase.pos.distanceTo(want) < 400 ? chase.pos.lerp(want, 1 - Math.exp(-dt * 5)) : want.clone();
-    camera.position.copy(chase.pos); camera.up.set(0, 1, 0); camera.lookAt(p.clone().addScaledVector(fw, 120));
+    camera.position.copy(p).add(chase.pos); camera.up.set(0, 1, 0); camera.lookAt(p.clone().addScaledVector(fw, 120));
   } else if (mode === "tail") {          // close behind and above the tail, see camQuat
-    const q = camQuat(g, false), want = p.clone().add(new THREE.Vector3(-30, 6, 0).applyQuaternion(q));
+    const q = camQuat(g, false), want = new THREE.Vector3(-30 * v, 6 * v, 0).applyQuaternion(q);
     chase.pos = chase.pos && chase.pos.distanceTo(want) < 200 ? chase.pos.lerp(want, 1 - Math.exp(-dt * 12)) : want.clone();
-    camera.position.copy(chase.pos); camera.up.set(0, 1, 0).applyQuaternion(q);
+    camera.position.copy(p).add(chase.pos); camera.up.set(0, 1, 0).applyQuaternion(q);
     camera.lookAt(p.clone().add(new THREE.Vector3(80, 0, 0).applyQuaternion(q)));
   } else if (mode === "cockpit") {
     const q = camQuat(g, true), off = new THREE.Vector3(...g.eye).applyQuaternion(g.quaternion);
@@ -475,7 +477,7 @@ function cameraFrame(dt) {
     controls.update();
   }
   const dist = camera.position.distanceTo(p), k = mode === "overview" ? Math.max(1, dist / 450) : (mode === "orbit" ? Math.max(1, dist / 300) : 1);
-  for (const m of M) { m.craft.scale.setScalar(k); m.craft.visible = !(mode === "cockpit" && m === M[act]); }
+  for (const m of M) { m.craft.scale.setScalar(k); m.craft.visible = m.on && !(mode === "cockpit" && m === M[act]); }
 }
 
 // ---------- exaggeration ----------
@@ -488,13 +490,12 @@ for (const m of M) { const c = document.createElement("div"); c.className = "car
   c.innerHTML = `<h2><span class="sw" style="background:${m.color}"></span>${m.name}<span class="ph"></span></h2>
    <div class="tm">${D.cards.map(k => `<div data-k="${k.k}">–<span>${k.label}</span></div>`).join("")}</div>`;
   cards.append(c); m.card = c; }
-legend(document.getElementById("lg-agl"), M); legend(document.getElementById("lg-nz"), M);
 document.getElementById("lg-prof").innerHTML = `<span><i style="background:${TK.muted}"></i>terrain under the route</span>
  <span><i style="background:${TK.ink2};opacity:.7"></i>corridor + clearance</span><span><i style="background:${TK.ink}"></i>reference</span>
  <span><i class="pl"></i>flown</span>`;
 function timeChart(cv, key, t, extra) {
   const [c, w, h] = setup(cv);
-  let ymin = 1e99, ymax = -1e99; for (const m of M) for (const v of m.ch[key]) { ymin = Math.min(ymin, v); ymax = Math.max(ymax, v); }
+  let ymin = 1e99, ymax = -1e99; for (const m of shown()) for (const v of m.ch[key]) { ymin = Math.min(ymin, v); ymax = Math.max(ymax, v); }
   if (extra != null) { ymin = Math.min(ymin, extra); ymax = Math.max(ymax, extra); }
   const [y0, y1, yst] = axisRange(ymin, ymax, 4, true), [, x1, xst] = axisRange(0, tEnd, 4, true);
   const L = 42, B = 18, Tp = 6, W = w - L - 10, Hh = h - B - Tp, X = x => L + x / x1 * W, Y = y => Tp + Hh - (y - y0) / (y1 - y0) * Hh;
@@ -504,7 +505,7 @@ function timeChart(cv, key, t, extra) {
   for (let x = 0; x <= x1 + xst / 2; x += xst) { xTick(c, Tp, Hh, X(x)); c.textAlign = x + xst > x1 + xst / 2 ? "right" : "center";
     c.fillText(fmtN(x, xst) + (x + xst > x1 + xst / 2 ? " s" : ""), X(x), h - 3); }
   if (extra != null) { c.strokeStyle = TK.ink2; c.setLineDash([5, 4]); c.beginPath(); c.moveTo(L, Y(extra)); c.lineTo(L + W, Y(extra)); c.stroke(); c.setLineDash([]); }
-  M.forEach((m, mi) => { c.setLineDash(dashOf(mi));
+  shown().forEach((m, mi) => { c.setLineDash(dashOf(mi));
     for (const [full, alpha] of [[true, GHOST], [false, 1]]) {
       c.strokeStyle = m.color; c.globalAlpha = alpha; c.lineWidth = lwOf(mi); c.lineJoin = "round"; c.beginPath();
       for (let i = 0; i < m.t.length; i++) { if (!full && m.t[i] > t) break;
@@ -514,7 +515,7 @@ function timeChart(cv, key, t, extra) {
     c.fillStyle = m.color; c.fill(); c.lineWidth = ACAD ? 1 : 2; c.strokeStyle = TK.surface; c.stroke();
   });
   frameBox(c, L, Tp, W, Hh);
-  insideKey(cv, c, L, Tp, W, M.map((m, mi) => ({name: m.name, color: m.color, dash: dashOf(mi), lw: lwOf(mi)})));
+  insideKey(cv, c, L, Tp, W, shown().map((m, mi) => ({name: m.name, color: m.color, dash: dashOf(mi), lw: lwOf(mi)})));
 }
 // profile along the active route, flown part and current position on top
 const pcv = document.getElementById("prof");
@@ -547,9 +548,9 @@ function minimap() {
   const r = mini.getBoundingClientRect(); mini.style.height = (r.width * D.mapAspect) + "px";
   const [c, w, h] = setup(mini); c.drawImage(mimg, 0, 0, w, h);
   const X = x => (x - D.mapBox[0]) / (D.mapBox[1] - D.mapBox[0]) * w, Y = y => h - (y - D.mapBox[2]) / (D.mapBox[3] - D.mapBox[2]) * h;
-  for (const m of M) { c.strokeStyle = m.color; c.lineWidth = 2; c.beginPath();
+  for (const m of shown()) { c.strokeStyle = m.color; c.lineWidth = 2; c.beginPath();
     m.track.x.forEach((x, i) => i ? c.lineTo(X(x), Y(m.track.y[i])) : c.moveTo(X(x), Y(m.track.y[i]))); c.stroke(); }
-  for (const m of M) { const s = m.s, hd = s.att.heading * rad;
+  for (const m of shown()) { const s = m.s, hd = s.att.heading * rad;
     c.beginPath(); c.arc(X(s.x), Y(s.y), m === M[act] ? 6 : 4.5, 0, 7); c.fillStyle = m.color; c.fill();
     c.lineWidth = 2; c.strokeStyle = "#fff"; c.stroke();
     c.beginPath(); c.moveTo(X(s.x), Y(s.y)); c.lineTo(X(s.x) + 14 * Math.sin(hd), Y(s.y) - 14 * Math.cos(hd)); c.stroke(); }
@@ -572,8 +573,31 @@ function resize() { const r = host.getBoundingClientRect(); renderer.setSize(r.w
   camera.aspect = r.width / r.height; camera.updateProjectionMatrix(); }
 addEventListener("resize", resize); resize();
 const fmtT = s => `${String(Math.floor(s / 60)).padStart(2, "0")}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+const msel = document.getElementById("model");
+const kinds = [...new Set(M.map(m => m.kind))];
+for (const k of kinds) msel.insertAdjacentHTML("beforeend", `<option value="${k}">${KINDS[k] || k}</option>`);
+if (kinds.length > 1) msel.insertAdjacentHTML("beforeend", `<option value="both">Both</option>`);
+else msel.style.display = "none";
+function setModel() {
+  const sel = msel.value;
+  for (const m of M) {
+    m.on = sel === "both" || m.kind === sel;
+    for (const o of [m.ghost, m.line, m.gtrack, m.drop, m.shadow, m.craft]) o.visible = m.on;
+    m.card.style.display = m.on ? "" : "none";
+  }
+  who.innerHTML = M.map((m, k) => m.on
+    ? `<option value="${k}">${sel === "both" ? KINDS[m.kind] + " \u00b7 " : ""}${m.route}</option>` : "").join("");
+  if (!M[act].on) act = M.findIndex(m => m.on);
+  who.value = act;
+  tEnd = Math.max(...shown().map(m => m.t[m.t.length - 1]));
+  t = Math.min(t, tEnd); scrub.value = t / tEnd * 1000;
+  for (const id of ["lg-agl", "lg-nz"]) legend(document.getElementById(id), shown());
+  for (const c of document.querySelectorAll("[data-flight]")) c.style.display = M[+c.dataset.flight].on ? "" : "none";
+  chase.pos = null; setMode();
+}
+msel.onchange = setModel;
 for (const m of M) { m.s = sample(m, 0); pose(m, m.s); }
-setMode();
+setModel();
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.25); last = now;
   if (playing) { t = Math.min(t + dt * rate.value, tEnd); if (t >= tEnd) { playing = false; play.textContent = "Play"; }
@@ -635,9 +659,10 @@ def terrain_replay_html(grid, models: list[dict], *, title: str, subtitle: str =
     credit = "  ·  ".join(c for k, c in (("f16", AIRCRAFT_CREDIT), ("burevestnik", BUREVESTNIK_CREDIT)) if k in crafts)
     attribution = f"{attribution}  ·  {credit}" if attribution else credit
     stats = [flight_stats(m) for m in models]
-    rows = "".join(f"<tr><td>{html.escape(k)}</td>" + "".join(f"<td>{html.escape(s[k])}</td>" for s in stats)
+    rows = "".join(f"<tr><td>{html.escape(k)}</td>"
+                   + "".join(f'<td data-flight="{i}">{html.escape(s[k])}</td>' for i, s in enumerate(stats))
                    + "</tr>" for k in stats[0])
-    head = "".join(f'<th><span class="sw" style="display:inline-block;background:var(--s{i})"></span> '
+    head = "".join(f'<th data-flight="{i}"><span class="sw" style="display:inline-block;background:var(--s{i})"></span> '
                    f'{html.escape(m["name"])}</th>' for i, m in enumerate(models))
     page = f"""<div id="app">
  <div id="scene"><div id="labels"></div><div id="glegend" aria-label="Land cover legend"></div><div id="hud"><h1>{html.escape(title)}</h1><p>{html.escape(subtitle)}</p></div>
@@ -658,7 +683,8 @@ def terrain_replay_html(grid, models: list[dict], *, title: str, subtitle: str =
   <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Flight time">
   <select id="cam" aria-label="Camera"><option value="tail">Close behind</option><option value="chase">Chase</option><option value="cockpit">Cockpit</option>
    <option value="orbit">Orbit (follow)</option><option value="overview">Overview</option></select>
-  <select id="who" aria-label="Aircraft to follow"></select>
+  <select id="model" aria-label="Aircraft model"></select>
+  <select id="who" aria-label="Flight to follow"></select>
   <select id="ground" aria-label="Ground imagery"><option value="height">Ground: height colours</option></select>
   <span class="muted" style="font-size:13px">Camera follows:</span>
   <label><input type="checkbox" id="f-roll"> roll</label><label><input type="checkbox" id="f-pitch"> pitch</label>

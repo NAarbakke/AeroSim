@@ -164,7 +164,8 @@ def fly_region(key: str, r: dict, engine, missile) -> tuple[TerrainGrid, list[di
         me = f.meta
         log(f"{key} {name}: {tr.length / 1e3:.1f} km, {f.time[-1]:.0f} s, {me['status']}, "
             f"min AGL {me['min_agl']:.1f} m, max xtrack {np.abs(me['cross_track']).max():.0f} m")
-        models.append({"name": name, "flight": f, "track": tr, "profile": pr, "craft": craft,
+        models.append({"name": name, "route": "Valley route" if craft == "burevestnik" else name,
+                       "flight": f, "track": tr, "profile": pr, "craft": craft,
                        "nuclear": craft == "burevestnik"})
     return g, models
 
