@@ -1,36 +1,47 @@
-"""Bake the F-16 glTF used by the terrain-flight pages into ``aerosim/plots/data/f16/f16.glb``.
+"""Copy CadStudio's F-16C into ``aerosim/plots/data/f16/f16.glb``, the model the flight pages draw.
 
-    python scripts/bake_f16_model.py path/to/sketchfab_export   # folder with scene.gltf + scene.bin
+    python scripts/bake_f16_model.py [path/to/f16.step or .glb]
 
-Source: "F-16 Fighter Jet" by iedalton, CC BY 4.0,
-https://sketchfab.com/3d-models/f-16-fighter-jet-d84491f443384ee488593cc6f0f0839e
-(the Sketchfab glTF export, 4.2k triangles, eight plain-colour materials, no textures).
+Only needed after the CAD model has changed: the pages read the committed copy, so AeroSim builds and
+runs without CadStudio. Source: ``../CadStudio/models/f16/src/f16.py`` (build123d), built to
+``STEP/f16.step`` there with ``cad run``. The STEP is meshed here through the same ``cad`` command.
 
-The export nests a glTF orientation node, an FBX correction and a scale of about 60 over the
-meshes. This flattens all of it into the vertices and writes one binary glTF (GLB): nose
-along +x, up +y, right wing along +z (three.js / glTF frame), uniformly scaled to the
-F-16's real overall length of 15.06 m, origin about 8.5 m behind the nose tip (near the
-centre of gravity) on the fuselage centre line. Materials and the attribution are kept.
-The model is stylised: at the true length its wing spans 13.7 m (real: 9.96 m with tip
-missiles).
+``bake`` serves both aircraft (see ``bake_burevestnik_model.py``). It drops named parts nobody can see,
+turns small screws into plain discs, thins dense meshes, merges the parts of each paint, and writes a quantized GLB
+(KHR_mesh_quantization: 16-bit positions, 8-bit normals) in the pages' frame: nose +x, up +y, right wing
++z, metres, true size, origin at the centre of gravity of the JSBSim model that flies it.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
+import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
 
-OUT = Path(__file__).resolve().parents[1] / "aerosim" / "plots" / "data" / "f16" / "f16.glb"
-LENGTH = 15.06          # m, overall, F-16C
-CG_BEHIND_NOSE = 8.5    # m
-CENTRE_LINE_Y = 228.0   # model units, fuselage centre line in the export's world frame
+ROOT = Path(__file__).resolve().parents[1]
+CADSTUDIO = ROOT.parent / "CadStudio" / "models"
+DATA = ROOT / "aerosim" / "plots" / "data"
+SRC = CADSTUDIO / "f16" / "STEP" / "f16.step"
+LENGTH = 15060.0                    # mm, pitot tip to fin tip; the CAD model is centred on it
+# mm aft of the pitot tip and above the engine axis: 35 % of the mean chord, where the F-16's aerodynamic data
+# are referred to, less the 3.5 in by which JSBSim's centre of gravity lies ahead of that point
+CG = (8930.0, -70.0)
+TOLERANCE, ANGLE = 3.0, 20.0        # mm, degrees
+_TYPES = {5126: "<f4", 5125: "<u4", 5123: "<u2", 5122: "<i2", 5121: "u1", 5120: "i1"}
+_SIZES = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+_NORM = {5121: 255.0, 5123: 65535.0, 5120: 127.0, 5122: 32767.0}
 
 
 def _local(n: dict) -> np.ndarray:
+    """A glTF node's own 4x4 transform."""
     if "matrix" in n:
         return np.array(n["matrix"], float).reshape(4, 4).T
     M = np.eye(4)
@@ -45,88 +56,178 @@ def _local(n: dict) -> np.ndarray:
     return T @ M @ S
 
 
-def bake(src: Path, out: Path = OUT) -> Path:
-    g = json.loads((src / "scene.gltf").read_text(encoding="utf-8"))
-    buf = (src / g["buffers"][0]["uri"]).read_bytes()
+def read_parts(glb: bytes) -> list[dict]:
+    """Every mesh of a GLB in world coordinates: name path, material, vertices, normals, triangles."""
+    n = struct.unpack_from("<I", glb, 12)[0]
+    g, buf = json.loads(glb[20:20 + n]), glb[20 + n + 8:]
 
     def acc(i):
         a = g["accessors"][i]
-        bv = g["bufferViews"][a["bufferView"]]
-        n = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[a["type"]]
-        dt = np.dtype({5126: "<f4", 5125: "<u4", 5123: "<u2", 5121: "u1"}[a["componentType"]])
-        off = bv.get("byteOffset", 0) + a.get("byteOffset", 0)
-        stride = bv.get("byteStride") or n * dt.itemsize
-        arr = np.ndarray((a["count"], n), dt, buf, off, (stride, dt.itemsize)).copy()
-        return arr if n > 1 else arr[:, 0]
+        v, k, dt = g["bufferViews"][a["bufferView"]], _SIZES[a["type"]], np.dtype(_TYPES[a["componentType"]])
+        off = v.get("byteOffset", 0) + a.get("byteOffset", 0)
+        arr = np.ndarray((a["count"], k), dt, buf, off, (v.get("byteStride") or k * dt.itemsize, dt.itemsize))
+        return arr.astype(float) / (_NORM[a["componentType"]] if a.get("normalized") else 1.0)
 
-    prims = []
+    out = []
 
-    def walk(i, P):
-        n = g["nodes"][i]
-        W = P @ _local(n)
-        if "mesh" in n:
-            for p in g["meshes"][n["mesh"]]["primitives"]:
-                if p.get("mode", 4) != 4:
-                    raise ValueError("only triangle lists are supported")
-                v = acc(p["attributes"]["POSITION"]).astype(float)
-                nr = acc(p["attributes"]["NORMAL"]).astype(float)
-                idx = acc(p["indices"]) if "indices" in p else np.arange(len(v))
-                v = (np.c_[v, np.ones(len(v))] @ W.T)[:, :3]
-                nr = nr @ np.linalg.inv(W[:3, :3])         # inverse transpose, row vectors
-                nr /= np.linalg.norm(nr, axis=1, keepdims=True)
-                if np.linalg.det(W[:3, :3]) < 0:          # mirrored: keep the winding outward
-                    idx = idx.reshape(-1, 3)[:, ::-1].ravel()
-                prims.append((p["material"], v, nr, idx))
-        for c in n.get("children", []):
-            walk(c, W)
+    def walk(i, P, path):
+        node = g["nodes"][i]
+        W, path = P @ _local(node), f"{path}/{node.get('name', '')}"
+        for p in g["meshes"][node["mesh"]]["primitives"] if "mesh" in node else ():
+            v = (np.c_[acc(p["attributes"]["POSITION"]), np.ones(g["accessors"][p["attributes"]["POSITION"]]["count"])] @ W.T)[:, :3]
+            nr = acc(p["attributes"]["NORMAL"]) @ np.linalg.inv(W[:3, :3])
+            nr /= np.maximum(np.linalg.norm(nr, axis=1, keepdims=True), 1e-12)
+            tri = acc(p["indices"])[:, 0].astype(np.int64).reshape(-1, 3)
+            face = np.cross(v[tri[:, 1]] - v[tri[:, 0]], v[tri[:, 2]] - v[tri[:, 0]])
+            back = (face * nr[tri].sum(1)).sum(1) < 0              # mirrored parts: keep the winding outward
+            tri[back] = tri[back][:, ::-1]
+            out.append({"path": path, "material": g["materials"][p["material"]], "v": v, "n": nr, "tri": tri})
+        for c in node.get("children", []):
+            walk(c, W, path)
 
     for r in g["scenes"][g.get("scene", 0)]["nodes"]:
-        walk(r, np.eye(4))
-    allv = np.vstack([v for _, v, _, _ in prims])
-    tip = allv[:, 0].max()
-    k = LENGTH / (tip - allv[:, 0].min())
-    origin = np.array([tip - CG_BEHIND_NOSE / k, CENTRE_LINE_Y, 0.0])
+        walk(r, np.eye(4), "")
+    return out
 
-    blob, views, accessors, out_prims = bytearray(), [], [], []
 
-    def add(arr: np.ndarray, target: int, comp: int, typ: str, minmax: bool = False) -> int:
-        while len(blob) % 4:
-            blob.append(0)
-        views.append({"buffer": 0, "byteOffset": len(blob), "byteLength": arr.nbytes, "target": target})
+def _disc(part: dict, sides: int = 10) -> dict:
+    """A small round part as a plain disc with the same axis, radius and height."""
+    v, tri = part["v"], part["tri"]
+    face = np.cross(v[tri[:, 1]] - v[tri[:, 0]], v[tri[:, 2]] - v[tri[:, 0]])
+    area = np.linalg.norm(face, axis=1)
+    keep = area > 0
+    unit = face[keep] / area[keep, None]
+    w, E = np.linalg.eigh((unit * area[keep, None]).T @ unit)
+    axis = E[:, int(np.argmax(np.abs(w - np.median(w))))]          # round: the other two are equal
+    mid = (v.min(0) + v.max(0)) / 2
+    along = (v - mid) @ axis
+    r = np.linalg.norm((v - mid) - along[:, None] * axis, axis=1).max()
+    a = np.cross(axis, np.eye(3)[int(np.argmin(np.abs(axis)))])
+    a /= np.linalg.norm(a)
+    b = np.cross(axis, a)
+    t = np.arange(sides) * 2 * np.pi / sides
+    out = np.cos(t)[:, None] * a + np.sin(t)[:, None] * b
+    lo, hi = mid + out * r + axis * along.min(), mid + out * r + axis * along.max()
+    i, j = np.arange(sides), (np.arange(sides) + 1) % sides
+    fan = np.c_[np.zeros(sides - 2, int), i[1:-1], i[1:-1] + 1]
+    flat = np.tile(axis, (sides, 1))
+    return {**part, "v": np.vstack([hi, lo, hi, lo]), "n": np.vstack([flat, -flat, out, out]),
+            "tri": np.vstack([fan, fan[:, ::-1] + sides, np.c_[i + 3 * sides, j + 3 * sides, j + 2 * sides],
+                              np.c_[i + 3 * sides, j + 2 * sides, i + 2 * sides]])}
+
+
+def _thin(part: dict) -> dict:
+    """The part with fewer triangles: inside each smooth face, vertices of one small cell that also face nearly
+    the same way become the one of them nearest their mean. Edges stay as they are, so panel gaps and outlines
+    do not move, and what is left are the CAD surface's own points and normals."""
+    v, n, tri = part["v"], part["n"], part["tri"]
+    cell = min(np.linalg.norm(np.ptp(v, axis=0)) / 25, 0.08)
+    e = np.sort(np.vstack([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), axis=1)
+    pair, times = np.unique(e, axis=0, return_counts=True)
+    edge = np.zeros(len(v), bool)
+    edge[pair[times == 1]] = True                                  # vertices are not shared between CAD faces
+    key = np.c_[np.floor(v / cell), np.round(n / 0.35), np.where(edge, np.arange(len(v)) + 1, 0)].astype(np.int64)
+    _, group = np.unique(key, axis=0, return_inverse=True)
+    group = group.reshape(-1)
+    count = np.bincount(group)
+    mean = np.stack([np.bincount(group, v[:, k]) for k in range(3)], 1) / count[:, None]
+    order = np.lexsort((np.linalg.norm(v - mean[group], axis=1), group))
+    pick = order[np.r_[0, np.cumsum(count)[:-1]]]                  # the first of each group: nearest the mean
+    tri = pick[group][tri]
+    tri = tri[(tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])]
+    face = np.cross(v[tri[:, 1]] - v[tri[:, 0]], v[tri[:, 2]] - v[tri[:, 0]])
+    tri = tri[(face * n[tri].sum(1)).sum(1) > 0]                   # none folded over
+    used, index = np.unique(tri, return_inverse=True)
+    return {**part, "v": v[used], "n": n[used], "tri": index.reshape(-1, 3)}
+
+
+def mesh_step(step: Path, folder: Path, tolerance: float, angle: float) -> Path:
+    """Mesh a STEP to a GLB with CadStudio's ``cad`` command (parts keep their names and paints)."""
+    cad = shutil.which("cad")
+    if not cad:
+        raise SystemExit("the `cad` command (text-to-cad) is not on PATH; pass a .glb instead")
+    out = folder / "mesh.glb"
+    subprocess.run([cad, "step", "export", str(step), str(out), "--tolerance", str(tolerance), "--angle", str(angle)],
+                   check=True, stdout=subprocess.DEVNULL)
+    return out
+
+
+def bake(src: Path, out: Path, *, name: str, length: float, cg: tuple[float, float], source: str,
+         skip: str = "", discs: str = "", thin: str = "", tolerance: float = TOLERANCE, angle: float = ANGLE) -> Path:
+    """Write the local copy of a CadStudio model (nose toward -X, up +Z, mm, centred on ``length``)."""
+    if not src.is_file():
+        raise SystemExit(f"{src} not found: build the model in CadStudio first (`cad run`), or pass its file")
+    with tempfile.TemporaryDirectory() as tmp:
+        glb = src if src.suffix.lower() == ".glb" else mesh_step(src, Path(tmp), tolerance, angle)
+        parts = read_parts(glb.read_bytes())
+    parts = [p for p in parts if not (skip and re.search(skip, p["path"]))]
+    parts = [_disc(p) if discs and re.search(discs, p["path"]) else p for p in parts]
+    parts = [_thin(p) if thin and re.search(thin, p["path"]) else p for p in parts]
+    origin = np.array([(cg[0] - length / 2) / 1000, cg[1] / 1000, 0.0])
+    paints: dict[str, list] = {}
+    for p in parts:
+        p["v"] = (p["v"] - origin) * [-1, 1, -1]                   # half a turn: the CAD nose points aft here
+        p["n"] = p["n"] * [-1, 1, -1]
+        paints.setdefault(json.dumps(p["material"], sort_keys=True), []).append(p)
+    allv = np.vstack([p["v"] for p in parts])
+    scale = float(np.abs(allv).max())
+
+    blob, views, accessors, prims, materials = bytearray(), [], [], [], []
+
+    def add(arr: np.ndarray, target: int, comp: int, typ: str, count: int, stride: int = 0, **more) -> int:
+        blob.extend(b"\0" * (-len(blob) % 4))
+        views.append({"buffer": 0, "byteOffset": len(blob), "byteLength": arr.nbytes, "target": target,
+                      **({"byteStride": stride} if stride else {})})
         blob.extend(arr.tobytes())
-        a = {"bufferView": len(views) - 1, "componentType": comp, "count": len(arr), "type": typ}
-        if minmax:
-            a["min"], a["max"] = arr.min(0).tolist(), arr.max(0).tolist()
-        accessors.append(a)
+        accessors.append({"bufferView": len(views) - 1, "componentType": comp, "count": count, "type": typ, **more})
         return len(accessors) - 1
 
-    for mat, v, nr, idx in prims:
-        pos = ((v - origin) * k).astype("<f4")
-        ia = idx.astype("<u2") if idx.max() < 65536 else idx.astype("<u4")
-        out_prims.append({"attributes": {"POSITION": add(pos, 34962, 5126, "VEC3", True),
-                                         "NORMAL": add(nr.astype("<f4"), 34962, 5126, "VEC3")},
-                          "indices": add(ia, 34963, 5123 if ia.dtype == np.uint16 else 5125, "SCALAR"),
-                          "material": mat})
-    extras = dict(g["asset"].get("extras", {}))
-    extras["modified"] = ("AeroSim: node transforms flattened, scaled to 15.06 m overall length, "
-                          "nose +x, up +y, origin near the centre of gravity")
-    doc = {"asset": {"version": "2.0", "generator": "AeroSim bake_f16_model.py", "extras": extras},
-           "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": "F-16", "mesh": 0}],
-           "meshes": [{"name": "F-16", "primitives": out_prims}],
-           "materials": g["materials"], "accessors": accessors, "bufferViews": views,
-           "buffers": [{"byteLength": len(blob)}]}
+    vertices = triangles = 0
+    for key, group in paints.items():
+        start = np.cumsum([0] + [len(p["v"]) for p in group])
+        v, nr = np.vstack([p["v"] for p in group]), np.vstack([p["n"] for p in group])
+        tri = np.vstack([p["tri"] + k for p, k in zip(group, start)])
+        row = np.c_[np.round(v / scale * 32767), np.round(nr * 127)].astype("<i2")
+        row, index = np.unique(row, axis=0, return_inverse=True)   # weld vertices that land together
+        tri = index.reshape(-1)[tri]
+        tri = tri[(tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])]
+        pos, nrm = np.zeros((len(row), 4), "<i2"), np.zeros((len(row), 4), "i1")
+        pos[:, :3], nrm[:, :3] = row[:, :3], row[:, 3:]
+        q = pos[:, :3] / 32767
+        wide = len(row) > 65535
+        prims.append({"attributes": {
+            "POSITION": add(pos, 34962, 5122, "VEC3", len(row), 8, normalized=True, min=q.min(0).tolist(), max=q.max(0).tolist()),
+            "NORMAL": add(nrm, 34962, 5120, "VEC3", len(row), 4, normalized=True)},
+            "indices": add(tri.astype("<u4" if wide else "<u2"), 34963, 5125 if wide else 5123, "SCALAR", tri.size),
+            "material": len(materials)})
+        m = json.loads(key)
+        pbr = m.get("pbrMetallicRoughness", {})
+        colour = pbr.get("baseColorFactor", [1, 1, 1, 1])
+        materials.append({"name": m.get("name", "paint"), "pbrMetallicRoughness": {
+            "baseColorFactor": [round(c, 4) for c in colour], "roughnessFactor": round(pbr.get("roughnessFactor", 1), 3),
+            "metallicFactor": min(pbr.get("metallicFactor", 1), 0.2)},   # the pages have no reflections: metal would go black
+            **({"alphaMode": "BLEND"} if colour[3] < 1 else {})})
+        vertices, triangles = vertices + len(row), triangles + len(tri)
+
+    doc = {"asset": {"version": "2.0", "generator": "AeroSim " + Path(sys.argv[0]).name, "extras": {
+        "source": source, "sha256": hashlib.sha256(src.read_bytes()).hexdigest(), "file": src.name}},
+        "extensionsUsed": ["KHR_mesh_quantization"], "extensionsRequired": ["KHR_mesh_quantization"],
+        "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": name, "mesh": 0, "scale": [scale] * 3}],
+        "meshes": [{"name": name, "primitives": prims}], "materials": materials, "accessors": accessors,
+        "bufferViews": views, "buffers": [{"byteLength": len(blob) + (-len(blob) % 4)}]}
+    blob.extend(b"\0" * (-len(blob) % 4))
     js = json.dumps(doc, separators=(",", ":")).encode()
     js += b" " * (-len(js) % 4)
-    blob += b"\0" * (-len(blob) % 4)
-    glb = (struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(blob))
-           + struct.pack("<II", len(js), 0x4E4F534A) + js + struct.pack("<II", len(blob), 0x004E4942) + blob)
+    data = (struct.pack("<III", 0x46546C67, 2, 28 + len(js) + len(blob)) + struct.pack("<II", len(js), 0x4E4F534A) + js
+            + struct.pack("<II", len(blob), 0x004E4942) + bytes(blob))
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_bytes(glb)
-    span = (allv[:, 2].max() - allv[:, 2].min()) * k
-    print(f"wrote {out} ({len(glb) / 1e3:.0f} kB): length {LENGTH} m, span {span:.1f} m, "
-          f"{sum(len(i) for *_, i in prims) // 3} triangles")
+    out.write_bytes(data)
+    print(f"wrote {out} ({len(data) / 1e3:.0f} kB): length {np.ptp(allv[:, 0]):.2f} m, span {np.ptp(allv[:, 2]):.2f} m, "
+          f"{vertices} vertices, {triangles} triangles, {len(materials)} paints")
     return out
 
 
 if __name__ == "__main__":
-    bake(Path(sys.argv[1]))
+    bake(Path(sys.argv[1]) if len(sys.argv) > 1 else SRC, DATA / "f16" / "f16.glb", name="F-16C", length=LENGTH, cg=CG,
+         thin="^(?!.*canopy)",      # on the see-through glass every small overlap would show
+         source="CadStudio models/f16/src/f16.py")

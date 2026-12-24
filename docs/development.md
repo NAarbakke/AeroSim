@@ -45,6 +45,9 @@ Notes:
 | Tests | `$PY -m pytest` | about 7 min |
 | A mission | `aerosim run configs/solid/knsb_isa.yaml` | seconds |
 | Results site | `$PY scripts/build_site.py` (`--reuse` reuses cached engine data) | 15 min / 2 min |
+| Ascent and satellite viewers | `$PY scripts/build_site.py --viewers` | Under a minute |
+| Coastline for the globes | `$PY scripts/bake_coastline.py` (repacks Natural Earth 1:50m; rarely needed) | seconds |
+| Aircraft models | `$PY scripts/bake_f16_model.py`, `$PY scripts/bake_burevestnik_model.py` (copy the CAD models from `../CadStudio`; only after they change, the copies are in the repository) | under a minute |
 | Terrain pages | `$PY scripts/build_terrain_site.py` (`--download` refetches the terrain) | about 8 min |
 | Orbit page only | `$PY scripts/build_orbit_page.py [alt_km] [inc_deg]` | seconds |
 | Turbojet page only | `$PY scripts/build_turbojet_page.py` (`--reuse` redraws from the cache) | about 10 min / seconds |

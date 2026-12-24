@@ -294,7 +294,7 @@ def test_terrain_page():
                                labels=[{"name": "P", "x": 0, "y": 0, "z": 10, "kind": "pk"}])
     assert "importmap" in page and '"nx":41' in page and "Flight summary" in page
     assert "three/addons/loaders/GLTFLoader.js" in page and '"glb":"Z2xURg' in page   # base64 "glTF"
-    assert "iedalton" in page and "CC BY 4.0" in page                                  # model credit
+    assert "F-16 model: AeroSim/CadStudio" in page and "iedalton" not in page          # model credit
     g2 = terrain_replay_html(g, [{"name": "A", "flight": f, "track": tr, "profile": pr}], title="Test",
                              grounds=[{"id": "t-s2", "label": "Sentinel-2", "credit": "c", "src": "terrain-img/t-s2.js"}])
     assert 'id="ground"' in g2 and '"src":"terrain-img/t-s2.js"' in g2

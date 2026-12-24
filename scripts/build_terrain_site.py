@@ -263,7 +263,9 @@ CREDITS = (f'<p>{ATTRIBUTION["kartverket"]}.</p><p>{ATTRIBUTION["copernicus"]}. 
            '(2022, 2024, 2025); N50 Raster © Kartverket (CC BY 4.0); © ESA WorldCover project 2021 / '
            'Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium '
            '(CC BY 4.0).</p>'
-           f'<p>{ts.AIRCRAFT_CREDIT}.</p><p>{ts.BUREVESTNIK_CREDIT}: Hecla and Kemp, "Modeling the '
+           f'<p>{ts.AIRCRAFT_CREDIT}, after published dimensions and a US Air Force three-view drawing '
+           f'(public domain). {ts.BUREVESTNIK_CREDIT}, after video of the missile.</p>'
+           '<p>Burevestnik flight model: Hecla and Kemp, "Modeling the '
            'Performance of the Burevestnik" (MIT), geometry (Table 1), mass (§3.3), drag polar (Fig. 5, '
            'Table 2) and thrust (Fig. 6).</p><p>The resampled grids and images are in the repository under '
            'data/terrain and data/imagery, with their licences.</p>')

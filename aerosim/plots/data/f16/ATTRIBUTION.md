@@ -1,12 +1,15 @@
 # f16.glb
 
-"F-16 Fighter Jet" by iedalton
-(https://sketchfab.com/iedalton), licensed under Creative Commons Attribution 4.0
-(https://creativecommons.org/licenses/by/4.0/).
-Source: https://sketchfab.com/3d-models/f-16-fighter-jet-d84491f443384ee488593cc6f0f0839e
+AeroSim's own copy of the F-16C from the CadStudio project (the project next to this one,
+`models/f16/src/f16.py`, a build123d model). Same author as AeroSim; no third-party geometry. It
+replaces "F-16 Fighter Jet" by iedalton (Sketchfab, CC BY 4.0), which AeroSim used until December 2026.
 
-Changes: the Sketchfab glTF export was baked by `scripts/bake_f16_model.py`. Node transforms
-were flattened into the vertices and the model was scaled uniformly to the F-16's 15.06 m
-length. It is oriented nose +x, up +y, with the origin near the centre of gravity.
-Geometry and materials are otherwise unchanged. The pages that show it carry this
-attribution.
+Wing, stabilators, fin, ventral fins, length (15.06 m) and span (9.96 m over the wing-tip missiles)
+follow published dimensions. The body follows a US Air Force three-view drawing in the public domain
+(https://commons.wikimedia.org/wiki/File:General_Dynamics_F-16_Fighting_Falcon_3-view_line_drawing.svg).
+Cross-sections between its outlines, cockpit, panel lines, missiles and paint are interpretation, not
+engineering geometry.
+
+Changes: baked by `scripts/bake_f16_model.py`. The parts are merged by paint, the vertex data are
+quantized (KHR_mesh_quantization), and the origin is moved to the centre of gravity. Oriented nose +x,
+up +y, right wing +z, true size in metres. The file's `asset.extras` name its source file and SHA-256.

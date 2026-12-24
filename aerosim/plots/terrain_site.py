@@ -39,15 +39,13 @@ def _b64(a: np.ndarray) -> str:
     return base64.b64encode(np.ascontiguousarray(a).tobytes()).decode("ascii")
 
 
-AIRCRAFT_CREDIT = ('F-16 model: "F-16 Fighter Jet" by iedalton (Sketchfab), CC BY 4.0, '
-                   "scaled to 15.06 m")
-BUREVESTNIK_CREDIT = ("Burevestnik model: AeroSim/AnimationStudio procedural model after Hecla & Kemp's "
-                      "photogrammetry (MIT)")
-# per 3D model: the window behind the aftmost point that holds the nozzle exit, exhaust glow
-# (radius, length, m), fin-light radius, which fin tip carries it (up: highest point, down: lowest,
-# the Burevestnik's ventral fin) and the nose camera (m, model frame)
-CRAFTS = {"f16": {"tail": 0.3, "glow": [0.42, 2.4], "tag": 0.25, "fin": "up", "eye": [5.2, 1.1, 0.0], "view": 1.0},
-          "burevestnik": {"tail": 0.04, "glow": [0.12, 0.9], "tag": 0.12, "fin": "down", "eye": [4.3, 0.42, 0.0], "view": 0.6}}
+AIRCRAFT_CREDIT = "F-16 model: AeroSim/CadStudio"
+BUREVESTNIK_CREDIT = "Burevestnik model: AeroSim/CadStudio"
+# per 3D model (m, model frame): nozzle exit (x, y), exhaust glow (radius, length), fin-light radius,
+# which fin tip carries it (up: highest point, down: lowest, the Burevestnik's ventral fin), the nose
+# camera and how far the following cameras stand off
+CRAFTS = {"f16": {"nozzle": [-5.71, 0.07], "glow": [0.34, 2.4], "tag": 0.12, "fin": "up", "eye": [4.2, 0.88, 0.0], "view": 1.0},
+          "burevestnik": {"nozzle": [-3.02, 0.135], "glow": [0.11, 0.9], "tag": 0.07, "fin": "down", "eye": [4.3, 0.36, 0.0], "view": 0.55}}
 
 
 def _positions(doc: dict, binary: bytes) -> np.ndarray:
@@ -68,8 +66,8 @@ def _positions(doc: dict, binary: bytes) -> np.ndarray:
 
 
 def _aircraft(name: str = "f16") -> dict:
-    """A 3D model for the page (``data/<name>``, see its ATTRIBUTION.md), with the nozzle and fin
-    tip read from its vertices (for the exhaust glow and the route-coloured fin light)."""
+    """A 3D model for the page (``data/<name>``, see its ATTRIBUTION.md), with the fin tip read from
+    its vertices (for the route-coloured fin light)."""
     import json
     import struct
     from importlib import resources
@@ -77,10 +75,9 @@ def _aircraft(name: str = "f16") -> dict:
     n = struct.unpack_from("<I", glb, 12)[0]
     P = _positions(json.loads(glb[20:20 + n]), glb[20 + n + 8:])
     c = CRAFTS[name]
-    tail = P[P[:, 0] < P[:, 0].min() + c["tail"]]
     fin = P[np.argmax(P[:, 1])] if c["fin"] == "up" else P[np.argmin(P[:, 1])]
     return {"glb": base64.b64encode(glb).decode("ascii"),
-            "nozzle": [round(float(P[:, 0].min()), 2), round(float(tail[:, 1].mean()), 3)],
+            "nozzle": c["nozzle"],
             "fin": [round(float(fin[0]), 2), round(float(fin[1]), 2), 0.0],
             "glow": c["glow"], "tag": c["tag"], "eye": c["eye"], "view": c["view"]}
 
@@ -88,18 +85,18 @@ def _aircraft(name: str = "f16") -> dict:
 def _model_notes(crafts) -> str:
     out = ""
     if "f16" in crafts:
-        out += """<p class="note">"F-16 Fighter Jet" by
-  <a href="https://sketchfab.com/iedalton">iedalton</a>, from
-  <a href="https://sketchfab.com/3d-models/f-16-fighter-jet-d84491f443384ee488593cc6f0f0839e">Sketchfab</a>,
-  licensed <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Scaled uniformly to the real
-  15.06 m length; the model is stylised, so its wing spans 13.7 m (real: 9.96 m). The flight
-  dynamics are JSBSim's F-16, not this shape.</p>"""
+        out += """<p class="note">F-16C: a CAD model (AeroSim / CadStudio) at true size, 15.06 m long and
+  9.96 m across the wing-tip missiles. Wing, tails and fin follow the published dimensions; the body
+  follows a US Air Force
+  <a href="https://commons.wikimedia.org/wiki/File:General_Dynamics_F-16_Fighting_Falcon_3-view_line_drawing.svg">three-view
+  drawing</a>. Cockpit, panel lines, missiles and paint are for appearance. The flight dynamics are
+  JSBSim's F-16, not this shape.</p>"""
     if "burevestnik" in crafts:
-        out += """<p class="note">Burevestnik: a procedural model (AeroSim / AnimationStudio) at true size,
-  after the photogrammetric reconstruction by Hecla and Kemp (MIT), Table 1. Seams, intake, nozzle
-  and paint are interpretation. It flies on AeroSim's own JSBSim model of the missile, built from the
-  same paper's mass, wing area and drag polar; its stability and control data are textbook estimates,
-  so the flight is notional.</p>"""
+        out += """<p class="note">Burevestnik: a CAD model (AeroSim / CadStudio), 8 m long and 4.8 m across.
+  The nose, its first joint, the equipment bay and roughly the wing span are measured from video; the
+  rest is covered there and is assumed. It flies on AeroSim's own JSBSim model of the missile, which keeps the
+  size (9.51 m long, 5.6 m span), mass, wing area and drag polar of Hecla and Kemp (MIT); its
+  stability and control data are textbook estimates, so the flight is notional.</p>"""
     return out
 
 
@@ -193,7 +190,7 @@ text-shadow:0 1px 3px var(--page)}
 #hud h1{margin:0;font-size:20px;font-weight:600;letter-spacing:.2px}
 #hud p{margin:2px 0 0;color:var(--ink2);font-size:13px}
 :root:not([data-theme=dark]):not([data-theme=carbon]) #clock,:root:not([data-theme=dark]):not([data-theme=carbon]) #attr{color:#fff!important;text-shadow:0 1px 3px #000}
-#clock{position:absolute;left:20px;bottom:30px;font:600 28px/1 var(--mono);
+#clock{position:absolute;left:20px;bottom:42px;font:600 28px/1 var(--mono);
 pointer-events:none;font-variant-numeric:tabular-nums;text-shadow:0 1px 3px var(--page)}
 #clock small{display:block;font:500 12px/1.6 var(--font);color:var(--ink2)}
 #attr{position:absolute;left:20px;right:20px;bottom:8px;font-size:10.5px;color:var(--ink2);

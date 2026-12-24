@@ -118,8 +118,10 @@ aerosim/
 │                     orbit.py: satellite orbit propagated live in the page (J2, real Earth / Sun);
 │                     turbojet.py: pyCycle turbojet station by station (section, compressor map);
 │                     terrain_site.py: low-level flights over a terrain mesh;
-│                     data/: bundled three.js, fonts, coastline and the glTF F-16
-│                     (CC BY 4.0, see data/f16/ATTRIBUTION.md)
+│                     mission.py + data/mission/: what the ascent and orbit pages share (timeline,
+│                     globe, launcher models, overlays);
+│                     data/: bundled three.js, fonts, coastlines and the F-16 and
+│                     Burevestnik models, copied from CadStudio (see their ATTRIBUTION.md)
 └── cli.py            aerosim run | backends | atm
 configs/              YAML missions, one folder per vehicle kind (see configs/README.md)
 tests/                pytest, one folder per package folder (core, thermo, propulsion, ...)

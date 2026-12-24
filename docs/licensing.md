@@ -25,8 +25,11 @@ RocketCEA (GPL-3.0) was removed; NASA CEA covers the same rocket problem.
 
 ## Bundled data
 
-- `aerosim/plots/data/coastline_110m.json`: Natural Earth 1:110m coastline, public domain
-  (naturalearthdata.com), simplified to two decimals.
+- `aerosim/plots/data/coastline_110m.json` and `coastline_50m.json`: Natural Earth 1:110m and
+  1:50m coastlines, public domain (naturalearthdata.com), rounded to 0.01° and 0.005°.
+  `scripts/bake_coastline.py` packs the 1:50m one for the globes of the ascent and orbit pages.
+- `aerosim/plots/data/f16/f16.glb` and `burevestnik/burevestnik.glb`: AeroSim's own copies of two
+  CadStudio models (same author), no third-party geometry; sources in the `ATTRIBUTION.md` beside each.
 - three.js r160 (MIT, (c) three.js authors): `aerosim/plots/data/three/` holds the unmodified
   `three.module.min.js` and `OrbitControls.js` from the npm package, with its `LICENSE`. The 3D
   replay page embeds them so it works offline.

@@ -52,7 +52,7 @@ html,body{height:100%}body{display:flex;flex-direction:column}
 #app{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 400px;
 grid-template-rows:minmax(0,1fr) auto}
 #scene{position:relative;min-height:0}#scene canvas{display:block}
-#hud{position:absolute;left:20px;top:16px;pointer-events:none;max-width:70%}
+#hud{position:absolute;left:20px;top:16px;pointer-events:none;max-width:min(45%,560px)}
 #hud h1{margin:0;font-size:20px;font-weight:600;letter-spacing:.2px}
 #hud p{margin:2px 0 0;color:var(--ink2);font-size:13px}
 #clock{position:absolute;left:20px;bottom:14px;font:600 30px/1 var(--mono);
@@ -62,7 +62,7 @@ pointer-events:none;font-variant-numeric:tabular-nums}
 border-left:1px solid var(--grid);padding:16px 18px 20px}
 canvas.chart.t{height:150px}
 #events{list-style:none;margin:0;padding:0;font-size:12.5px}
-#events li{display:flex;gap:8px;padding:3px 0;color:var(--muted);border-bottom:1px solid var(--grid)}
+#events li{display:flex;gap:8px;padding:3px 0;color:var(--muted);border-bottom:1px solid var(--grid);cursor:pointer}
 #events li.done{color:var(--ink)}#events li b{font-weight:500;margin-left:auto;
 font-variant-numeric:tabular-nums;color:var(--ink2)}
 #bar{grid-column:1;display:flex;align-items:center;gap:12px;padding:10px 20px;
@@ -70,7 +70,7 @@ background:var(--surface);border-top:1px solid var(--grid);flex-wrap:wrap}
 #play{min-width:76px;font-weight:600}#scrub{flex:1;min-width:160px;accent-color:var(--accent)}
 @media (max-width:900px){#app{grid-template-columns:1fr;grid-template-rows:60vh auto auto}
 #side{grid-row:3;grid-column:1;border-left:0;border-top:1px solid var(--grid)}#bar{grid-row:2}
-#clock{font-size:22px}}
+#clock{font-size:22px}#hud{max-width:none;right:20px}}
 </style></head><body>
 <nav class="top"><b>AeroSim</b><a href="index.html">Overview</a><a href="ascent.html">Ascent</a><a href="rockot-data.html">Rockot data</a><a href="rockot-closeup.html">Rockot close-up</a><a href="orbit.html">Orbit</a><a href="landing.html">Landing</a><a href="f16.html">F-16</a><a href="terrain.html">Terrain</a><a href="hybrid.html" aria-current=page>Hybrid</a><a href="engines.html">Engines</a><a href="engines3d.html">Engine models</a><a href="turbojet.html">Turbojet</a><span class="switch"><select class="theme" aria-label="Theme" onchange="try{localStorage.setItem('aerosim-theme',this.value)}catch(e){}location.reload()"><option value="dark">Dark</option><option value="carbon">Carbon</option><option value="paper">Paper</option></select><script>document.currentScript.previousElementSibling.value=document.documentElement.getAttribute("data-theme")||"dark"</script><select class="font" aria-label="Typeface" onchange="try{localStorage.setItem('aerosim-font',this.value)}catch(e){}location.reload()"><option value="original">Original</option><option value="serif">LaTeX serif</option><option value="technical">Technical (B612)</option></select><script>document.currentScript.previousElementSibling.value=document.documentElement.getAttribute("data-font")</script></span></nav>
 <div id="app">
@@ -220,6 +220,7 @@ function devChart(cv, rows, lim = 20) {
 
 import * as THREE from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
+
 const D = JSON.parse(document.getElementById("data").textContent), TK = TKC;
 const M = D.models, tEnd = Math.max(...M.map(m => m.t[m.t.length - 1]));
 M.forEach((m, i) => { m.color = TK.series[i % TK.series.length]; });   // the run-time theme's palette
@@ -234,41 +235,105 @@ const ctr = S((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (Math.min(lo[2], 0) + hi
 const host = document.getElementById("scene");
 const renderer = new THREE.WebGLRenderer({antialias: true});
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); host.prepend(renderer.domElement);
-const scene = new THREE.Scene(); scene.background = new THREE.Color(TK.page);
+const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(40, 1, 0.001, 500);
 const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true;
-scene.add(new THREE.AmbientLight(0xffffff, TK.dark ? 0.6 : 0.8));
-const sun = new THREE.DirectionalLight(0xffffff, 1.0); sun.position.set(-3, 5, 2); camera.add(sun); scene.add(camera);
+controls.maxPolarAngle = Math.PI * 0.495;                                       // stay above the ground
+const BOOSTER = D.body === "booster", JET = D.body === "aircraft";
+scene.add(new THREE.AmbientLight(0xffffff, BOOSTER || JET ? 1.5 : TK.dark ? 0.6 : 0.8));
+const sun = new THREE.DirectionalLight(0xffffff, BOOSTER || JET ? 2.4 : 1.0); sun.position.set(-3, 5, 2); camera.add(sun); scene.add(camera);
 
-// ground: grid around the flown area, pad / start marker
-const gsize = Math.ceil(Math.max(hi[0] - lo[0], hi[1] - lo[1], span * 0.6) / U * 1.4);
-const grid = new THREE.GridHelper(gsize, 20, new THREE.Color(TK.axis), new THREE.Color(TK.grid));
-grid.position.set(ctr.x, 0, ctr.z); scene.add(grid);
-const pad = new THREE.Mesh(new THREE.RingGeometry(0.12, 0.18, 48),
-  new THREE.MeshBasicMaterial({color: TK.ink, side: THREE.DoubleSide}));
-pad.rotation.x = -Math.PI / 2; pad.position.y = 0.002; scene.add(pad);
+// sky and ground: the ground fades into the sky at the horizon. Painted back to front without
+// depth, so the flat layers (ground, grid, pad markings) never flicker against each other.
+const LOOK = TK.name === "carbon" ? {low: "#262a30", ground: "#17191b", line: "#ffffff", pad: "#2b2e32"}
+  : TK.dark ? {low: "#2a5380", ground: "#263d30", line: "#ffffff", pad: "#4a5056"}
+  : {low: "#d3e3f1", ground: "#ece6d8", line: "#000000", pad: "#b9bcc0"};
+const flat = (geometry, color, order, opacity = 1) => {
+  const m = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({color, depthWrite: false, transparent: opacity < 1, opacity}));
+  m.rotation.x = -Math.PI / 2; m.renderOrder = order; return m; };
+const sky = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({depthTest: false, depthWrite: false,
+  uniforms: {low: {value: new THREE.Color(LOOK.low)}, high: {value: new THREE.Color(TK.page)}},
+  vertexShader: `varying vec3 dir; void main() { vec4 p = inverse(projectionMatrix) * vec4(position.xy, 1., 1.);
+    dir = transpose(mat3(viewMatrix)) * (p.xyz / p.w); gl_Position = vec4(position.xy, 1., 1.); }`,
+  fragmentShader: `uniform vec3 low, high; varying vec3 dir; void main() {
+    gl_FragColor = vec4(mix(low, high, smoothstep(0., .55, normalize(dir).y)), 1.);
+    #include <colorspace_fragment>
+  }`}));
+sky.frustumCulled = false; sky.renderOrder = -10; scene.add(sky);
+scene.fog = new THREE.Fog(LOOK.low, 1, 100);
+scene.add(flat(new THREE.CircleGeometry(400, 64), LOOK.ground, -9));
+const cell = [1, 2, 5, 10].map(k => k * 10 ** Math.floor(Math.log10(span / 10))).find(v => v >= span / 10);   // m
+const grid = new THREE.GridHelper(120 * cell / U, 120, LOOK.line, LOOK.line);
+Object.assign(grid.material, {transparent: true, opacity: TK.dark ? 0.09 : 0.12, depthWrite: false});
+grid.material.onBeforeCompile = s => {                                          // no visible edge: thin out with distance
+  s.vertexShader = s.vertexShader.replace("void main() {", "varying vec2 spot; void main() { spot = position.xz;");
+  s.fragmentShader = s.fragmentShader.replace("void main() {", "varying vec2 spot; void main() {")
+    .replace("vec4 diffuseColor = vec4( diffuse, opacity );",
+      `vec4 diffuseColor = vec4( diffuse, opacity * (1. - smoothstep(${(10 * cell / U).toFixed(4)}, ${(55 * cell / U).toFixed(4)}, length(spot))) );`); };
+grid.renderOrder = -8; scene.add(grid);
+const PAD = 26;                                                                // m, landing pad radius
+if (BOOSTER) for (const [r0, r1, color, order] of [[0, PAD, LOOK.pad, -7], [PAD * 0.86, PAD * 0.92, "#ffffff", -6],
+    [PAD * 0.3, PAD * 0.36, "#ffffff", -6]])
+  scene.add(flat(r0 ? new THREE.RingGeometry(r0 / U, r1 / U, 64) : new THREE.CircleGeometry(r1 / U, 64), color, order, r0 ? 0.8 : 1));
+else scene.add(flat(new THREE.RingGeometry(0.12, 0.18, 48), TK.ink, -6));
 
 // vehicle models (not to scale when the flight is large): body axis +y
-const vlen = Math.max(D.vehicle.length / U, 0.5), vscale = vlen / (D.vehicle.length / U);
-document.getElementById("scale").textContent = vscale > 1.5 ? ` · vehicle drawn ×${vscale.toFixed(0)}` : "";
-function rocketMesh(color, booster) {
+const vlen = Math.max(D.vehicle.length / U, JET ? 0.8 : 0.5), vscale = vlen / (D.vehicle.length / U);
+const scaleText = document.getElementById("scale");
+function noteScale(k) { const text = ` · grid squares ${cell >= 1000 ? cell / 1000 + " km" : cell + " m"}`
+  + (k > 1.5 ? ` · vehicle drawn ×${k.toFixed(0)}` : ""); if (scaleText.textContent !== text) scaleText.textContent = text; }
+noteScale(vscale);
+// A first stage in its true proportions, standing on y = 0 with the legs out. The coloured band
+// tells the models apart; all but the first are see-through, as they fly within metres of it.
+function boosterMesh(color, ghost) {
+  const g = new THREE.Group(), L = vlen, base = L * 0.05;
+  const r = L * D.vehicle.diameter / D.vehicle.length / 2 * (ghost ? 0.96 : 1);          // hidden inside the first where they coincide
+  const mat = c => new THREE.MeshPhongMaterial({color: c, shininess: 25, transparent: ghost, opacity: ghost ? 0.4 : 1});
+  const white = mat("#e4e7ea"), dark = mat("#33383d");
+  const tube = (y0, y1, m, k = 1) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r * k, r * k, L * (y1 - y0), 32), m);
+    c.position.y = L * (y0 + y1) / 2; g.add(c); };
+  tube(0.05, 0.08, dark); tube(0.08, 0.74, white); tube(0.74, 0.8, mat(color), 1.02); tube(0.8, 0.86, white); tube(0.86, 1, dark);
+  const bell = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.16, r * 0.3, L * 0.022, 20), dark); bell.position.y = base - L * 0.011; g.add(bell);
+  const out = L * 0.19 - r, drop = L * 0.075, long = Math.hypot(out, drop); g.legs = [];
+  for (let k = 0; k < 4; k++) {
+    const side = new THREE.Group(); side.rotation.y = k * Math.PI / 2 + Math.PI / 4; g.add(side);
+    const hinge = new THREE.Group(); hinge.position.set(r, drop, 0); side.add(hinge); g.legs.push(hinge);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.1, r * 0.28, long, 10), dark); leg.position.y = long / 2; hinge.add(leg);
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(r * 1.1, L * 0.008, r * 1.2), dark); fin.position.set(r * 1.55, L * 0.93, 0); side.add(fin);
+  }
+  g.deploy = f => { for (const h of g.legs) h.rotation.z = -f * (Math.PI / 2 + Math.atan2(drop, out)); };
+  g.plume = new THREE.Group(); g.plume.position.y = base - L * 0.02; g.add(g.plume);
+  for (const [w, len, c, o] of [[0.62, 0.62, "#ff8a2b", 0.45], [0.36, 0.4, "#fff0b8", 0.9]]) {
+    const cone = new THREE.ConeGeometry(r * w, L * len, 20, 1, true); cone.rotateX(Math.PI); cone.translate(0, -L * len / 2, 0);
+    g.plume.add(new THREE.Mesh(cone, new THREE.MeshBasicMaterial({color: c, transparent: true, opacity: ghost ? o * 0.4 : o, side: THREE.DoubleSide, depthWrite: false}))); }
+  g.L = L; return g;
+}
+function rocketMesh(color) {
   const g = new THREE.Group(), L = vlen, r = L * D.vehicle.diameter / D.vehicle.length;
   const mat = new THREE.MeshPhongMaterial({color, shininess: 30});
   const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L, 24), mat); body.position.y = L / 2; g.add(body);
-  if (!booster) { const nose = new THREE.Mesh(new THREE.ConeGeometry(r, L * 0.18, 24), mat); nose.position.y = L * 1.09; g.add(nose); }
-  else for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + Math.PI / 4;
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.12, r * 0.12, L * 0.3, 6), mat);
-    leg.position.set(Math.cos(a) * r * 1.6, L * 0.1, Math.sin(a) * r * 1.6);
-    leg.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5); g.add(leg); }
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(r, L * 0.18, 24), mat); nose.position.y = L * 1.09; g.add(nose);
   const fins = new THREE.MeshPhongMaterial({color: TK.ink2});
-  for (let k = 0; k < (booster ? 0 : 4); k++) { const f = new THREE.Mesh(new THREE.BoxGeometry(r * 1.6, L * 0.14, r * 0.12), fins);
+  for (let k = 0; k < 4; k++) { const f = new THREE.Mesh(new THREE.BoxGeometry(r * 1.6, L * 0.14, r * 0.12), fins);
     f.position.y = L * 0.08; f.rotation.y = k * Math.PI / 2; f.translateX(r * 1.1); g.add(f); }
   const plume = new THREE.Mesh(new THREE.ConeGeometry(r * 0.9, L * 0.6, 20, 1, true),
     new THREE.MeshBasicMaterial({color: 0xffb347, transparent: true, opacity: 0.75, side: THREE.DoubleSide}));
   plume.rotation.x = Math.PI; plume.position.y = -L * 0.3; g.add(plume); g.plume = plume; g.L = L;
   return g;
 }
+// the F-16 model (metres, nose +x, origin at its centre of gravity), or a plain shape if it fails to load
+const A = D.craft; let jet = null;
+if (A) try { jet = (await new GLTFLoader().parseAsync(Uint8Array.from(atob(A.glb), c => c.charCodeAt(0)).buffer, "")).scene; }
+  catch (e) { console.warn("glTF failed to load, using the simple shape", e); }
 function aircraftMesh(color) {
+  if (jet) {
+    const g = new THREE.Group(), k = vlen / D.vehicle.length, [r, len] = A.glow; g.L = vlen;
+    const body = jet.clone(true); body.scale.multiplyScalar(k); g.add(body);
+    const cone = new THREE.ConeGeometry(r * k, len * 2 * k, 20, 1, true); cone.translate(0, len * k, 0);   // base at the nozzle
+    g.plume = new THREE.Mesh(cone, new THREE.MeshBasicMaterial({color: 0xffb347, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false}));
+    g.plume.rotation.z = Math.PI / 2; g.plume.position.set(A.nozzle[0] * k, A.nozzle[1] * k, 0); g.add(g.plume);
+    return g;
+  }
   const g = new THREE.Group(), L = vlen, mat = new THREE.MeshPhongMaterial({color, shininess: 30, side: THREE.DoubleSide});
   const fus = new THREE.Mesh(new THREE.CylinderGeometry(L * 0.045, L * 0.06, L, 16), mat);
   fus.rotation.z = -Math.PI / 2; g.add(fus);                                    // nose along +x
@@ -305,11 +370,12 @@ for (const m of M) {
   const mk = (arr, opa) => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(arr, 3));
     return new THREE.Line(g, new THREE.LineBasicMaterial({color: m.color, transparent: true, opacity: opa})); };
   m.ghost = mk(m.pos, 0.45); m.line = mk(m.pos, 1); m.track = mk(m.gnd, 0.35);
-  m.craft = D.body === "aircraft" ? aircraftMesh(m.color) : rocketMesh(m.color, D.body === "booster");
+  m.craft = D.body === "aircraft" ? aircraftMesh(m.color) : BOOSTER ? boosterMesh(m.color, m !== M[0]) : rocketMesh(m.color);
   m.drop = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
     new THREE.LineDashedMaterial({color: TK.ink2, dashSize: 0.08, gapSize: 0.06, transparent: true, opacity: 0.6}));
   m.evPts = dots(m.color, 8, m.events.length);
   scene.add(m.ghost, m.line, m.track, m.craft, m.drop, m.evPts);
+  for (const o of [m.ghost, m.line, m.track, m.craft, m.drop, m.evPts]) o.traverse(c => { if (c.material) c.material.fog = false; });
 }
 place();
 const ex = document.getElementById("exag");
@@ -326,7 +392,7 @@ function sample(m, t) {
   const s = {i, p, vel, ch: {}}; for (const k in m.ch) s.ch[k] = L(m.ch[k]);
   if (m.att) s.att = {pitch: L(m.att.pitch), roll: L(m.att.roll), heading: m.att.heading[i]};
   if (m.thr) s.thr = L(m.thr);
-  if (m.dir) s.dir = S(m.dir[3 * i], m.dir[3 * i + 1], m.dir[3 * i + 2]).normalize();
+  if (m.dir) { const V = k => S(m.dir[3 * k], m.dir[3 * k + 1], m.dir[3 * k + 2]); s.dir = V(i).lerp(V(j), f).normalize(); }
   return s;
 }
 const up = new THREE.Vector3(0, 1, 0), rad = Math.PI / 180;
@@ -336,26 +402,65 @@ function pose(m, s) {
     g.rotation.set(s.att.roll * rad, (90 - s.att.heading) * rad, s.att.pitch * rad, "YZX");
   } else {
     let d = null;
-    if (s.dir && s.thr > 0.01) d = s.dir.clone();
+    if (s.dir && (s.thr > 0.01 || BOOSTER)) d = s.dir.clone();               // a landed booster stands upright
     else if (s.vel.lengthSq() > 1e-12) d = D.body === "booster" ? s.vel.clone().negate().normalize() : s.vel.clone().normalize();
     if (d && D.body === "booster" && d.y < 0) d.negate();
     if (d) g.quaternion.setFromUnitVectors(up, d);
   }
-  const thr = s.thr ?? 0; g.plume.visible = thr > 0.01; g.plume.scale.set(1, 0.4 + thr, 1);
+  g.deploy?.(1 - THREE.MathUtils.smoothstep(s.p.y * U, 90, 260));                // legs out below 260 m
+  const thr = s.thr ?? 0; g.plume.visible = thr > 0.01; 
+  g.plume.scale.set(1, BOOSTER ? Math.min(0.4 + thr, (s.p.y / g.scale.y / g.L + 0.03) / 0.62) : 0.4 + thr, 1);   // stops at the pad
   const a = m.drop.geometry.attributes.position; a.setXYZ(0, s.p.x, s.p.y, s.p.z); a.setXYZ(1, s.p.x, 0, s.p.z);
   a.needsUpdate = true; m.drop.computeLineDistances();
 }
 
-// camera: from the south-east and above, far enough to see the whole flight (refit on exaggeration)
-function fit() {
-  const zl = Math.min(lo[2], 0) * exag, zh = hi[2] * exag;
-  const diag = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], zh - zl) / U;
-  const dist = 0.5 * diag / Math.sin(20 * rad) * 1.1 * (D.camera || 1);
-  const c = S((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (zl + zh) / 2);
-  camera.position.copy(c).add(new THREE.Vector3(0.7, 0.45, 0.75).normalize().multiplyScalar(dist));
-  controls.target.copy(c); camera.far = dist * 20; camera.updateProjectionMatrix();
+// camera: from the south-east and above. ``reach`` is the distance at which all the points lie in
+// the part of the picture below the title, and ``aim`` the point it then looks at.
+const hud = document.getElementById("hud"), HOME = new THREE.Vector3(0.7, BOOSTER ? 0.24 : 0.45, 0.75).normalize();
+let clear = {top: 90, bottom: 30, w: 1, h: 1};
+function reach(points, dir) {
+  const right = new THREE.Vector3().crossVectors(up, dir).normalize(), above = new THREE.Vector3().crossVectors(dir, right);
+  const box = new THREE.Box3().setFromPoints(points), aim = box.getCenter(new THREE.Vector3());
+  const tv = Math.tan(camera.fov * rad / 2), kv = tv * Math.max(0.3, 1 - (clear.top + clear.bottom) / clear.h), kh = tv * camera.aspect * 0.88;
+  let dist = 0, a, b;
+  for (let pass = 0; pass < 6; pass++) {                    // centre the picture on what is seen, not on the box
+    dist = 0; let hiV = -1e9, loV = 1e9, hiH = -1e9, loH = 1e9;
+    for (const p of points) { a = p.clone().sub(aim); b = a.dot(dir);
+      dist = Math.max(dist, Math.abs(a.dot(above)) / kv + b, Math.abs(a.dot(right)) / kh + b); }
+    for (const p of points) { a = p.clone().sub(aim); const deep = dist - a.dot(dir), v = a.dot(above) / deep, x = a.dot(right) / deep;
+      hiV = Math.max(hiV, v); loV = Math.min(loV, v); hiH = Math.max(hiH, x); loH = Math.min(loH, x); }
+    aim.addScaledVector(above, (hiV + loV) / 2 * dist).addScaledVector(right, (hiH + loH) / 2 * dist);
+  }
+  return {aim, dist};
 }
-fit();
+function look(aim, dist, dir) {
+  controls.target.copy(aim); camera.position.copy(aim).addScaledVector(dir, dist);
+}
+function fit() {
+  const pts = [new THREE.Vector3()];
+  for (const m of M) for (let i = 0; i < m.t.length; i += Math.max(1, m.t.length >> 7)) {
+    const p = new THREE.Vector3().fromArray(m.pos, 3 * i); pts.push(p, p.clone().setY(0)); }
+  const {aim, dist} = reach(pts, HOME); look(aim, dist * 1.04 * (D.camera || 1), HOME); moved = false;
+}
+// A landing: hold the pad and the booster together in the picture, closing in to true scale.
+let moved = false, held = 0, zoom = 1;
+controls.addEventListener("start", () => { moved = true; });
+function chase() {
+  const dir = camera.position.clone().sub(controls.target); if (held) zoom *= dir.length() / held; dir.normalize();
+  let view;
+  for (let pass = 0; pass < 3; pass++) {
+    const pts = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, z]) => new THREE.Vector3(x * PAD / U, 0, z * PAD / U));
+    for (const m of M) pts.push(m.s.p, m.craft.localToWorld(new THREE.Vector3(0, m.craft.L, 0)));
+    view = reach(pts, dir); drawn(view.dist, 0.24);
+  }
+  held = view.dist * zoom; look(view.aim, held, dir);
+}
+// Draw the boosters at true size, or at the given share of the picture when that would be too small.
+function drawn(dist, share) {
+  const real = D.vehicle.length / U, size = Math.max(real, dist * Math.tan(camera.fov * rad / 2) * share);
+  for (const m of M) { m.craft.scale.setScalar(size / m.craft.L); m.craft.updateMatrixWorld(); }
+  noteScale(size / real); return size;
+}
 
 // ---------- side panel ----------
 const cards = document.getElementById("cards");
@@ -371,7 +476,8 @@ D.charts.forEach((ch, n) => { charts.insertAdjacentHTML("beforeend",
   legend(document.getElementById("lg" + n), M); });
 const evList = document.getElementById("events");
 const allEv = M[0].events.map(([n, te]) => { const li = document.createElement("li");
-  li.innerHTML = `${n}<b>${te.toFixed(1)} s</b>`; evList.append(li); return [te, li]; });
+  li.innerHTML = `${n}<b>${te.toFixed(1)} s</b>`; li.title = "Go to this moment";
+  li.onclick = () => { t = te; scrub.value = t / tEnd * 1000; }; evList.append(li); return [te, li]; });
 if (!allEv.length) document.getElementById("evh").remove();
 function timeChart(cv, key, t) {
   const [c, w, h] = setup(cv);
@@ -409,9 +515,16 @@ scrub.oninput = () => { t = scrub.value / 1000 * tEnd; };
 addEventListener("keydown", e => { if (e.code === "Space" && e.target === document.body) { e.preventDefault(); play.click(); } });
 function resize() { const r = host.getBoundingClientRect(); renderer.setSize(r.width, r.height, false);
   renderer.domElement.style.width = r.width + "px"; renderer.domElement.style.height = r.height + "px";
-  camera.aspect = r.width / r.height; camera.updateProjectionMatrix(); }
-addEventListener("resize", resize); resize();
-const fmtT = s => tEnd < 120 ? s.toFixed(1).padStart(5, "0") + " s"
+  camera.aspect = r.width / r.height;
+  clear = {top: hud.offsetTop + hud.offsetHeight + 14, bottom: 26, w: r.width, h: r.height};
+  camera.setViewOffset(r.width, r.height, 0, (clear.bottom - clear.top) / 2, r.width, r.height);   // centre below the title
+  if (!moved && !((BOOSTER || JET) && follow.checked)) fit(); }
+if (BOOSTER) { follow.checked = true; look(new THREE.Vector3(), 20, HOME); }
+follow.onchange = () => { held = 0; zoom = 1; controls.enablePan = !(BOOSTER && follow.checked);
+  if (JET && follow.checked && M[0].s) look(M[0].s.p, 3.4 * vlen, HOME);            // close enough to see its attitude
+  else if ((BOOSTER || JET) && !follow.checked) fit(); };
+addEventListener("resize", resize); resize(); follow.onchange();
+const fmtT = s => tEnd < 120 ? s.toFixed(1).padStart(tEnd < 100 ? 4 : 5, "0") + " s"
   : `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.5); last = now;
@@ -420,15 +533,19 @@ function frame(now) {
   for (const m of M) {
     const s = sample(m, t); m.s = s; pose(m, s);
     m.line.geometry.setDrawRange(0, s.i + 1); m.track.geometry.setDrawRange(0, s.i + 1);
-    m.evPts.geometry.setDrawRange(0, m.events.filter(e => e[1] <= t).length);
-    for (const k of D.cards) m.card.querySelector(`[data-k="${k.k}"]`).firstChild.nodeValue = s.ch[k.k].toFixed(k.d);
-    const ev = m.events.filter(e => e[1] <= t).pop(); m.card.querySelector(".ph").textContent = ev ? ev[0] : D.phase0 || "";
+    m.evPts.geometry.setDrawRange(0, m.events.filter(e => e[1] <= t + 1e-3).length);
+    for (const k of D.cards) m.card.querySelector(`[data-k="${k.k}"]`).firstChild.nodeValue = s.ch[k.k].toFixed(k.d).replace(/^-(0(\.0+)?)$/, "$1");
+    const ev = m.events.filter(e => e[1] <= t + 1e-3).pop(); m.card.querySelector(".ph").textContent = ev ? ev[0] : D.phase0 || "";
   }
-  allEv.forEach(([te, li]) => li.classList.toggle("done", te <= t));
+  allEv.forEach(([te, li]) => li.classList.toggle("done", te <= t + 1e-3));
   clock.firstChild.nodeValue = `T+${fmtT(t)}`; clock.lastChild.textContent = `×${rate.value}`;
-  if (follow.checked) { const d = M[0].s.p.clone().sub(controls.target).multiplyScalar(0.15);
+  if (follow.checked && !BOOSTER) { const d = M[0].s.p.clone().sub(controls.target).multiplyScalar(0.15);
     controls.target.add(d); camera.position.add(d); }
-  controls.update(); renderer.render(scene, camera);
+  controls.update(); if (follow.checked && BOOSTER) chase();
+  const far = camera.position.distanceTo(controls.target); if (BOOSTER && !follow.checked) drawn(far, 0.2);
+  scene.fog.near = far * 1.2; scene.fog.far = far * 12;
+  camera.near = far / 200; camera.far = far * 100; camera.updateProjectionMatrix();
+  renderer.render(scene, camera);
   D.charts.forEach((ch, n) => timeChart(document.getElementById("tc" + n), ch.k, t));
   requestAnimationFrame(frame);
 }
