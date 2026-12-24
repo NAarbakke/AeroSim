@@ -1,0 +1,74 @@
+<main id="app">
+ <div id="toolbar">
+  @tools@
+  <div id="viewTabs" role="group" aria-label="View" hidden></div>
+  <span class="space"></span>
+  <button popovertarget="layers">Options</button>
+  <button popovertarget="help" aria-label="Help">?</button>
+ </div>
+ <div id="layers" popover>
+  <button class="dismiss" popovertarget="layers" aria-label="Close options">×</button>
+  <h2>Show</h2>
+  <label><input id="labels" type="checkbox" checked> Labels</label>
+  <label><input id="inset" type="checkbox" checked> Vehicle close-up</label>
+  <label><input id="trails" type="checkbox" checked> Flown path</label>
+  <label><input id="future" type="checkbox" checked> Path ahead</label>
+  <label><input id="markers" type="checkbox" checked> Event markers</label>
+  <label><input id="projection" type="checkbox" checked> Height and ground track</label>
+  <label><input id="vectors" type="checkbox"> Velocity and thrust arrows</label>
+  @layers@
+  <label>Vehicle size <select id="size">
+   <option value="36">Small</option><option value="52">Medium</option>
+   <option value="70" selected>Large</option><option value="92">Extra large</option><option value="0">True scale</option>
+  </select></label>
+  <h2>Playback</h2>
+  <label>Mode <select id="mode">
+   <option value="guided">Guided</option><option value="free">Free</option><option value="clip">Event replay</option>
+  </select></label>
+  <label><input id="explain" type="checkbox" checked> Explain what is happening</label>
+  <label id="directorRow"><input id="director" type="checkbox" checked> Automatic camera</label>
+  <label><input id="autospeed" type="checkbox" checked> Slow down near events</label>
+  <label><input id="autopause" type="checkbox"> Pause at each event</label>
+ </div>
+ <div id="help" popover>
+  <button class="dismiss" popovertarget="help" aria-label="Close help">×</button>
+  <h2>Explore the flight</h2>
+  <p>Drag to look around. Scroll or pinch to zoom. Recenter restores the view.</p>
+  <p>The rocket is far too small to see from a distance, so a ring shows it enlarged. A line joins the ring to its true position. Select the ring for a close-up.</p>
+  <p>The timeline gives powered flight more room than coasting, so its scale is not even. Times are printed below it. Select a marker to watch that event, or drag to any time.</p>
+  <p>Space plays or pauses. Left and right step one second. Shift with an arrow jumps between events. Home goes back to the start.</p>
+  @help@
+ </div>
+ <section id="globe" aria-label="Flight view">
+  <div id="hud"><h1 id="head">__HEAD__</h1><p id="sub"></p></div>
+  <canvas id="profile" hidden aria-label="Altitude versus downrange distance"></canvas>
+  <div id="anchors"></div>
+  <button id="pip" title="Expand close-up"><span></span></button>
+  <button id="leaveDetail" hidden>← Back</button>
+  <button id="home" hidden>Recenter</button>
+  <div id="key"><span id="cameraName"></span><span id="keyPast">━ Flown</span><span id="keyFuture">┄ Ahead</span><span id="extraKey"></span></div>
+ </section>
+ <aside id="side">@side@</aside>
+ <section id="bar" aria-label="Mission playback">
+  <div id="status">
+   <div id="clock"></div>
+   <div id="brief"><strong id="phase" aria-live="polite"></strong><div id="why"></div></div>
+   <div id="nextUp"></div>
+  </div>
+  <div id="controls">
+   <div id="transport">
+    <button id="prev" title="Previous event" aria-label="Previous event">|◀</button>
+    <button id="play">Play</button>
+    <button id="next" title="Next event" aria-label="Next event">▶|</button>
+    <select id="rate" title="Playback speed" aria-label="Playback speed"></select>
+   </div>
+   <div id="timeline">
+    <div id="marks" aria-label="Flight events"></div>
+    <div id="rail"><div id="lanes"></div>
+     <input id="scrub" type="range" min="0" max="1" step="any" value="0" aria-label="Mission time">
+     <output id="peek" hidden></output></div>
+    <div id="times" aria-hidden="true"></div>
+   </div>
+  </div>
+ </section>
+</main>

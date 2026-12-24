@@ -27,9 +27,10 @@ import numpy as np
 
 from aerosim.atmosphere.standard import isa, kinetic_temperature
 from aerosim.flight import orbits
+from aerosim.plots.mission import asset
 from aerosim.plots.replay import _importmap
 from aerosim.plots.site import _r, _thin
-from aerosim.plots.web import CHART_JS, CSS, data_tag, theme_tag, themed
+from aerosim.plots.web import CHART_JS, CSS, data_tag, more_links, theme_tag, themed
 
 # (name, base m, top m, colour, what happens there); boundaries per US76 temperature structure
 LAYERS = [
@@ -163,33 +164,33 @@ html,body{height:100%}body{display:flex;flex-direction:column}
 #app{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 420px;
 grid-template-rows:minmax(0,1fr) auto}
 #scene{position:relative;min-height:0;overflow:hidden;background:#000}#scene canvas{display:block}
-#hud{position:absolute;left:20px;top:16px;pointer-events:none;max-width:62%;color:#fff;
-text-shadow:0 1px 3px #000;background:rgba(10,14,22,.62);backdrop-filter:blur(6px);
-border-radius:8px;padding:9px 14px}
-#hud h1{margin:0;font-size:20px;font-weight:600}#hud p{margin:2px 0 0;font-size:13px;opacity:.85}
+#hud{position:absolute;left:16px;top:14px;pointer-events:none;width:min(36%,330px);color:#fff;
+text-shadow:0 1px 3px #000}
+#hud>div{background:rgba(10,14,22,.62);backdrop-filter:blur(6px);border-radius:8px;padding:9px 13px}
+#hud h1{margin:0;font-size:18px;font-weight:600}#hud p{margin:3px 0 0;font-size:12.5px;opacity:.85}
 #hud .cgcp i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 5px 0 12px}
 #hud .cgcp i:first-child{margin-left:0}
-#layer{position:absolute;left:20px;top:122px;max-width:430px;pointer-events:none;color:#fff;
-background:rgba(10,14,22,.55);border-left:4px solid #6fa8dc;border-radius:6px;padding:8px 12px;
-font-size:12.5px;line-height:1.45;text-shadow:0 1px 2px #000}
+#hud>#layer{margin-top:8px;border-left:4px solid #6fa8dc;font-size:12.5px;line-height:1.45}
 #layer b{display:block;font-size:15px;margin-bottom:2px}
 #toast{position:absolute;left:50%;top:22%;transform:translate(-50%,0);color:#fff;font-size:22px;
 font-weight:600;text-shadow:0 2px 8px #000;opacity:0;transition:opacity .4s;pointer-events:none;
 white-space:nowrap}
-#clock{position:absolute;left:20px;bottom:30px;color:#fff;font:600 28px/1 var(--mono);
+#clock{position:absolute;left:16px;bottom:24px;color:#fff;font:600 28px/1 var(--mono);
 pointer-events:none;text-shadow:0 1px 4px #000;font-variant-numeric:tabular-nums;
 background:rgba(10,14,22,.62);backdrop-filter:blur(6px);border-radius:8px;padding:8px 14px}
 #clock small{display:block;font:500 12px/1.6 var(--font);opacity:.85}
-#gauges{position:absolute;right:16px;top:16px;display:grid;grid-template-columns:repeat(2,auto);
-gap:2px 14px;color:#fff;text-shadow:0 1px 3px #000;font-variant-numeric:tabular-nums;
+#gauges{position:absolute;right:16px;top:14px;display:grid;grid-template-columns:repeat(2,auto);
+gap:8px 18px;color:#fff;text-shadow:0 1px 3px #000;font-variant-numeric:tabular-nums;
 background:rgba(10,14,22,.62);backdrop-filter:blur(6px);border-radius:8px;padding:9px 14px;
 pointer-events:none;text-align:right}
-#gauges div{font:600 18px/1.1 var(--mono)}
+#gauges div{font:600 22px/1.1 var(--mono)}
+#readouts .tm{grid-template-columns:repeat(4,1fr)}
+.more{font-size:12.5px;color:var(--ink2);margin:0 0 10px}.more a{color:inherit}
 #vec3d{height:340px;border:1px solid var(--grid);border-radius:6px;margin:4px 0 2px;cursor:grab}#vec3d canvas{display:block}
 .vread{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 10px;margin:6px 0;font-variant-numeric:tabular-nums}
 .vread b{display:block;font:600 14px/1.2 var(--mono);color:var(--ink)}.vread span{font-size:11px;color:var(--muted)}.vread i{font-style:normal;color:var(--ink2)}
 #traj3d{height:300px;border:1px solid var(--grid);border-radius:6px;margin:4px 0 2px;cursor:grab}#traj3d canvas{display:block}
-#gauges span{display:block;font:500 10.5px/1.3 var(--font);opacity:.8}
+#gauges span{display:block;font:500 11.5px/1.4 var(--font);opacity:.85}
 #side{grid-row:1/3;grid-column:2;overflow-y:auto;background:var(--surface);
 border-left:1px solid var(--grid);padding:16px 18px 20px}
 canvas.chart.t{height:150px}#column{width:100%;height:440px;display:block}
@@ -199,7 +200,8 @@ background:var(--surface);border-top:1px solid var(--grid);flex-wrap:wrap}
 .note{font-size:12px;color:var(--ink2);margin:6px 0}
 @media (max-width:900px){#app{grid-template-columns:1fr;grid-template-rows:62vh auto auto}
 #side{grid-row:3;grid-column:1;border-left:0;border-top:1px solid var(--grid)}#bar{grid-row:2}
-#gauges{display:none}#layer{max-width:80%}}
+#hud{width:min(47%,330px)}#hud h1{font-size:15px}#hud>div:first-child p:not(.cgcp),#layer span{display:none}
+#gauges{gap:4px 10px;padding:7px 10px}#gauges div{font-size:16px}#gauges span{font-size:10px}}
 """
 
 _JS = r"""
@@ -293,55 +295,7 @@ const hemi = new THREE.HemisphereLight(0x9cc4ff, 0x2b3322, 0.9); scene.add(hemi)
 
 // ---------- Rockot / Breeze-KM, true scale (m), body axis +y, origin at the nozzle exit plane ----------
 const M = D.model;
-const paint = (c, extra = {}) => new THREE.MeshStandardMaterial({color: c, roughness: 0.55, metalness: 0.15, ...extra});
-const matBody = paint(0x6c7560), matDark = paint(0x3f463a), matFair = paint(0xeef0f2, {roughness: 0.4}),
-  matBand = paint(0x2b4a86), matNoz = paint(0x2a2622, {metalness: 0.7, roughness: 0.35}),
-  matBreeze = paint(0xb9bec4, {metalness: 0.5}), matGold = paint(0xc8a24a, {metalness: 0.8, roughness: 0.3});
-const cyl = (r0, r1, h, mat, y, seg = 48) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, h, seg, 1, false), mat); m.position.y = y + h / 2; return m; };
-function bell(re, rt, len, mat) {          // nozzle bell, throat at the top
-  const pts = []; for (let k = 0; k <= 16; k++) { const f = k / 16; pts.push(new THREE.Vector2(rt + (re - rt) * Math.pow(f, 0.6), len * (1 - f))); }
-  return new THREE.Mesh(new THREE.LatheGeometry(pts, 32), mat);
-}
-function groupAt(y) { const g = new THREE.Group(); g.position.y = y; return g; }
-const R = M.d / 2, RF = M.fairing_d / 2;
-const parts = {};
-// stage 1: four nozzles under an aft skirt
-parts.s1 = groupAt(0);
-parts.s1.add(cyl(R * 1.03, R, 1.2, matDark, M.nozzle1), cyl(R, R, M.s1 - 1.2, matBody, M.nozzle1 + 1.2));
-for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + Math.PI / 4, b = bell(M.nozzle1_re, M.nozzle1_re * 0.42, M.nozzle1, matNoz);
-  b.position.set(Math.cos(a) * R * 0.48, 0, Math.sin(a) * R * 0.48); parts.s1.add(b); }
-const duct = new THREE.Mesh(new THREE.BoxGeometry(0.18, M.s1 - 1.6, 0.22), matDark);   // cable duct
-duct.position.set(R + 0.06, M.nozzle1 + M.s1 / 2 + 0.2, 0); parts.s1.add(duct);
-// interstage (goes with stage 1) and stage 2 with its nozzle inside the interstage
-const yS2 = M.nozzle1 + M.s1;
-parts.s1.add(cyl(R, R, M.inter, matDark, yS2));
-parts.s2 = groupAt(yS2 + M.inter);
-parts.s2.add(cyl(R, R, M.s2, matBody, 0), cyl(R, RF, M.trans, matDark, M.s2));   // transition stays with stage 2
-const n2 = bell(M.nozzle2_re, M.nozzle2_re * 0.35, M.inter * 0.95, matNoz); n2.position.y = -M.inter * 0.95; parts.s2.add(n2);
-// upper composite: transition, Breeze-KM and payload under the fairing
-parts.up = groupAt(yS2 + M.inter + M.s2 + M.trans);
-parts.breeze = new THREE.Group();
-parts.breeze.add(cyl(RF * 0.92, RF * 0.92, M.breeze, matBreeze, 0.1));
-const n3 = bell(M.nozzle3_re, 0.12, 0.9, matNoz); n3.position.y = 0.1 - 0.9; parts.breeze.add(n3);
-const payload = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.0, 1.5), matGold); payload.position.y = M.breeze + 1.3;
-const panel = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.7, 1.2), paint(0x1b2a55, {metalness: 0.3}));
-panel.position.set(0.8, payload.position.y, 0); parts.breeze.add(payload, panel);
-parts.up.add(parts.breeze);
-// fairing: two halves, cylinder + tangent ogive
-const ogive = []; const Ln = M.nose, rho_ = (RF * RF + Ln * Ln) / (2 * RF);
-for (let k = 0; k <= 24; k++) { const yy = Ln * k / 24; ogive.push(new THREE.Vector2(Math.max(Math.sqrt(rho_ * rho_ - yy * yy) + RF - rho_, 0.001), yy)); }
-const fprof = [new THREE.Vector2(RF, 0), new THREE.Vector2(RF, M.fairing - Ln), ...ogive.map(v => new THREE.Vector2(v.x, v.y + M.fairing - Ln))];
-parts.fair = [];
-for (const s of [0, 1]) {
-  const half = new THREE.Group();
-  const g = new THREE.LatheGeometry(fprof, 40, s * Math.PI, Math.PI);
-  half.add(new THREE.Mesh(g, matFair));
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(RF * 1.002, RF * 1.002, 0.35, 40, 1, true, s * Math.PI, Math.PI), matBand);
-  band.position.y = 0.9; half.add(band);
-  parts.up.add(half); parts.fair.push(half);
-}
-const L_TOT = yS2 + M.inter + M.s2 + M.trans + M.fairing;
-const stack = new THREE.Group(); stack.add(parts.s1, parts.s2, parts.up);
+const {R, yS2, parts, stack, L_TOT, paint, pl1, pl2, pl3} = rockotModel(M);
 const rocket = new THREE.Group(); rocket.add(stack); scene.add(rocket);       // pivot: centre of the flying stack
 const tip = new THREE.Mesh(new THREE.SphereGeometry(0.35, 16, 12), new THREE.MeshBasicMaterial({color: 0xff7a3a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending})); tip.position.y = L_TOT + 0.1; stack.add(tip);
 let centre = L_TOT / 2;
@@ -349,17 +303,6 @@ let centre = L_TOT / 2;
 const mark = c => new THREE.Mesh(new THREE.SphereGeometry(0.32, 20, 14), new THREE.MeshBasicMaterial({color: c, depthTest: false, transparent: true}));
 const cgMark = mark(0xffd23f), cpMark = mark(0xff3b3b); cgMark.renderOrder = cpMark.renderOrder = 5;
 stack.add(cgMark, cpMark);
-
-// plume: bright core + an outer envelope that balloons as the ambient pressure falls
-const plumeMat = (c, o) => new THREE.MeshBasicMaterial({color: c, transparent: true, opacity: o, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide});
-function plume(r, len) { const g = new THREE.Group();
-  const core = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.95, r * 0.15, len, 24, 1, true), plumeMat(0xff9a3c, 0.55)); core.position.y = -len / 2;
-  const env = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 2.0, len * 1.8, 24, 1, true), plumeMat(0xd8502a, 0.14));
-  env.geometry.translate(0, -len * 0.9, 0);                 // top at the nozzle exit, so scaling widens downstream
-  g.add(core, env); g.core = core; g.env = env; return g; }
-const pl1 = plume(R * 0.9, 18); pl1.position.y = 0; parts.s1.add(pl1);
-const pl2 = plume(M.nozzle2_re, 10); pl2.position.y = -M.inter * 0.95; parts.s2.add(pl2);
-const pl3 = plume(M.nozzle3_re, 5); pl3.position.y = 0.1 - 0.9; parts.breeze.add(pl3);
 
 // Mach cone (half-angle asin 1/M from the nose) and vapour cone near Mach 1
 const shock = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 48, 1, true), new THREE.MeshBasicMaterial({color: 0xcfe6ff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide}));
@@ -401,7 +344,7 @@ const EV = D.events;
 const tSep1 = D.sep.s1, tSep2 = D.sep.s2, tFair = D.sep.fairing;
 
 // ---------- side panel ----------
-const gauges = document.getElementById("gauges");
+// Four numbers over the picture; the rest in two groups at the top of the panel.
 const G = [["h", "altitude, km", v => (v / 1e3).toFixed(1)], ["v", "speed, m/s", v => v.toFixed(0)],
   ["mach", "Mach", v => v == null ? "–" : v.toFixed(2)], ["q", "dyn. pressure, kPa", v => (v / 1e3).toFixed(1)],
   ["thrust", "thrust, kN", v => (v / 1e3).toFixed(0)], ["drag", "drag, kN", v => (v / 1e3).toFixed(1)],
@@ -410,7 +353,12 @@ if (D.six) G.push(["alpha_total", "angle of attack, °", v => v == null ? "–" 
                   ["gimbal_total", "gimbal, °", v => v == null ? "–" : v.toFixed(2)]);
 if (D.stability) G.push(["margin", "static margin, cal", v => v == null ? "–" : v.toFixed(2)],
                         ["t_double", "time to double, s", v => v == null ? "–" : v.toFixed(2)]);
-gauges.innerHTML = G.map(([k, l]) => `<div data-k="${k}">–<span>${l}</span></div>`).join("");
+const cells = keys => G.filter(([k]) => keys.includes(k)).map(([k, l]) => `<div data-k="${k}">–<span>${l}</span></div>`).join("");
+document.getElementById("gauges").innerHTML = cells(["h", "v", "mach", "q"]);
+const steer = cells(["alpha_total", "gimbal_total", "margin", "t_double"]);
+document.getElementById("readouts").innerHTML = `<div class="card"><h2>Forces</h2><div class="tm">${cells(["thrust", "drag", "acc", "air_above"])}</div></div>`
+  + (steer && `<div class="card"><h2>Steering</h2><div class="tm">${steer}</div></div>`);
+const readout = Object.fromEntries(G.map(([k]) => [k, document.querySelector(`[data-k="${k}"]`).firstChild]));
 const layerBox = document.getElementById("layer"), toast = document.getElementById("toast");
 let lastLayer = -1, toastT = 0;
 function layerAt(h) { let k = 0; D.layers.forEach((L, i) => { if (h >= L.base) k = i; }); return k; }
@@ -775,9 +723,9 @@ function frame(now) {
   stars.position.copy(camera.position); stars.material.opacity = Math.min(Math.max((hk - 25) / 45, 0), 1);
   hemi.intensity = 0.25 + 0.75 * Math.min(1, Math.pow(Math.max(s.rho, 1e-9) / 1.225, 0.25));
   // panel
-  for (const [k, , f] of G) gauges.querySelector(`[data-k="${k}"]`).firstChild.nodeValue = (k === "mach" && (s.mach == null || hk > 100)) ? "–" : f(s[k]);
+  for (const [k, , f] of G) readout[k].nodeValue = (k === "mach" && (s.mach == null || hk > 100)) ? "–" : f(s[k]);
   const li = layerAt(h);
-  if (li !== lastLayer) { const L = D.layers[li]; layerBox.innerHTML = `<b>${L.name} · ${(L.base / 1e3).toFixed(0)}–${(L.top / 1e3).toFixed(0)} km</b>${L.text}`;
+  if (li !== lastLayer) { const L = D.layers[li]; layerBox.innerHTML = `<b>${L.name} · ${(L.base / 1e3).toFixed(0)}–${(L.top / 1e3).toFixed(0)} km</b><span>${L.text}</span>`;
     layerBox.style.borderColor = L.color; if (lastLayer >= 0 && playing) { toast.textContent = li > lastLayer ? `Into the ${L.name.toLowerCase()}` : L.name; toastT = now; } lastLayer = li; }
   toast.style.opacity = now - toastT < 2200 ? 1 : 0;
   evItems.forEach(([te, li2]) => li2.classList.toggle("done", te <= t));
@@ -896,9 +844,11 @@ def _sixdof_note(res) -> str:
 
 def ascent_closeup_html(res, vehicle, *, title: str, subtitle: str = "", nav: str = "",
                         t_end: float | None = None, model: dict | None = None, layout=None,
-                        theme: str = "dark", rates=(1, 2, 5, 10, 20, 50), rate: float = 5) -> str:
+                        theme: str = "dark", rates=(1, 2, 5, 10, 20, 50), rate: float = 5,
+                        links=()) -> str:
     """The close-up page for one ascent. ``model``: Rockot-like dimensions in m (see ROCKOT);
-    ``layout``: an ``aerosim.flight.stability.Layout`` for the CG / CP and stability charts."""
+    ``layout``: an ``aerosim.flight.stability.Layout`` for the CG / CP and stability charts;
+    ``links``: (name, href) pairs to other pages about the same flight."""
     d = ascent_physics(res, vehicle, t_end)
 
     idx = _thin(d["t"].size, 2500)
@@ -975,10 +925,11 @@ def ascent_closeup_html(res, vehicle, *, title: str, subtitle: str = "", nav: st
                f"Losses to the end of the replay: gravity {loss['gravity']:.0f} m/s, drag "
                f"{loss['drag']:.0f} m/s, back pressure {loss['pressure']:.0f} m/s.")
     body = f"""<div id="app">
- <div id="scene"><div id="hud"><h1>{html.escape(title)}</h1><p>{html.escape(subtitle)}</p>{_CGCP if layout is not None else ""}</div>
-  <div id="layer"></div><div id="toast"></div><div id="gauges"></div>
+ <div id="scene"><div id="hud"><div><h1>{html.escape(title)}</h1><p>{html.escape(subtitle)}</p>{_CGCP if layout is not None else ""}</div>
+  <div id="layer"></div></div><div id="toast"></div><div id="gauges"></div>
   <div id="clock">T+0<small>&nbsp;</small></div></div>
  <div id="side">
+  {more_links(links)}<div id="readouts"></div>
   <h3>Atmosphere</h3><div class="legend" id="lg-col"></div><canvas id="column" aria-label="Atmospheric layers, temperature and the rocket's altitude"></canvas>
   <p class="note">Altitude on a log scale, so the thin lower layers stay visible. Temperature: US Standard Atmosphere 1976.</p>
   <h3>Altitude</h3><div class="legend" id="lg-c-h"></div><canvas class="chart t" id="c-h"></canvas>
@@ -1058,7 +1009,7 @@ def ascent_closeup_html(res, vehicle, *, title: str, subtitle: str = "", nav: st
  </div>
 </div>
 {theme_tag(theme)}{data_tag(data)}<script type="importmap">{_importmap()}</script>
-<script type="module">{CHART_JS}{_JS}</script>"""
+<script type="module">{CHART_JS}{asset("rockot.js")}{_JS}</script>"""
     css = _CSS + "#events{list-style:none;margin:0;padding:0;font-size:12.5px}#events li{display:flex;gap:8px;padding:3px 0;color:var(--muted);border-bottom:1px solid var(--grid);cursor:pointer}#events li.done{color:var(--ink)}#events li b{font-weight:500;margin-left:auto;color:var(--ink2)}"
     return themed(f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">

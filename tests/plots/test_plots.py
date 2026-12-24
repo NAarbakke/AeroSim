@@ -66,15 +66,24 @@ def test_ascent_replay_page(tmp_path):
     assert [m["name"] for m in models] == ["A", "B <test>"]
     m = models[0]
     assert len(m["t"]) == len(m["lat"]) == len(m["alt"]) and m["events"]
+    assert m["target"] == [300, 300, 51.6]
+    assert m["ap"][-1] == pytest.approx(res.final_orbit.apogee_alt / 1000, abs=.006)
+    assert m["pe"][-1] == pytest.approx(res.final_orbit.perigee_alt / 1000, abs=.006)
+    assert m["inc"][-1] == pytest.approx(res.final_orbit.inclination, abs=.00006)
+    assert np.allclose(np.linalg.norm(m["velocity"], axis=1), 1, atol=1e-5)
+    assert any("ignition" in name for name, _ in m["events"])
+    assert 'id="tiles"' in page and 'id="compare"' in page and data["coast"]["lines"]
     assert m["color"] != models[1]["color"]
     assert "__" not in re.sub(r'id="data">.*?</script>', "", page, flags=re.DOTALL)  # all filled
 
     from aerosim.plots.replay import ascent_html  # several vehicles behind a selector
     page = ascent_html([{"name": "One", "site": (45.0, 63.0), "results": {"A": res}},
-                        {"name": "Two & co", "site": (50.0, 60.0), "results": {"A": res, "B": res},
+                        {"name": "Two & co", "site": (50.0, 60.0), "results": {"A": res, "B": res}, "place": "Pad 2",
+                         "links": [("data", "data.html")],
                          "guide": [("Burnout", 120.0, 60e3, 3000.0), ("Apogee", 900.0, None, 7e3)]}])
     data = json.loads(re.search(r'id="data">(.*?)</script>', page, re.DOTALL).group(1))
     assert [v["key"] for v in data["vehicles"]] == ["one", "two---co"]
+    assert data["vehicles"][1]["place"] == "Pad 2" and data["vehicles"][1]["links"] == [["data", "data.html"]]
     assert data["vehicles"][1]["guide"] == [["Burnout", 120.0, 60.0, 3.0], ["Apogee", 900.0, None, 7.0]]
     assert "<title>Rocket ascent</title>" in page and 'id="veh"' in page
 
@@ -108,7 +117,8 @@ def test_ascent_closeup_page():
     assert d["drag"][k] > 0 and 5e3 < d["h"][k] < 20e3               # max-Q low in the atmosphere
     for v in d["losses"].values():
         assert v[0] == 0 and np.all(np.diff(v) >= -1e-9)
-    page = ascent_closeup_html(res, veh, title="Close <up>", t_end=400)
+    page = ascent_closeup_html(res, veh, title="Close <up>", t_end=400, links=[("flight data", "data.html")])
+    assert '<a href="data.html">flight data</a>' in page
     assert "<title>Close &lt;up&gt;</title>" in page
     imap = json.loads(re.search(r'type="importmap">(.*?)</script>', page).group(1))["imports"]
     assert all(u.startswith("data:text/javascript;base64,") for u in imap.values())  # offline
@@ -143,8 +153,9 @@ def test_ascent_dashboard_and_report(tmp_path):
     assert rng == pytest.approx(np.interp(m["enu"]["t"][-1], m["series"]["t"], m["series"]["dr"]), rel=0.02)
     assert [o["key"] for o in m["orbits"]][-1] == "final" and m["events"][0]["label"] == "Lift-off"
 
-    page = ascent_dashboard_html({**data, "title": "Ascent <A>"}, report_href="r.pdf")
-    assert "<title>Ascent &lt;A&gt;</title>" in page and 'href="r.pdf"' in page
+    page = ascent_dashboard_html({**data, "title": "Ascent <A>"}, report_href="r.pdf",
+                                 links=[("close-up", "c.html")])
+    assert "<title>Ascent &lt;A&gt;</title>" in page and 'href="r.pdf"' in page and 'href="c.html"' in page
     assert "http" not in page.split('id="data"')[0]                   # offline: no network references
     js = json.loads(re.search(r'id="data">(.*?)</script>', page, re.DOTALL).group(1))
     assert len(js["models"]) == 2 and js["coast"]
@@ -253,6 +264,8 @@ def test_orbit_page_physics_matches_python(tmp_path):
     from aerosim.plots.orbit import PHYSICS_JS, circular_orbit, orbit_html
 
     page = orbit_html(550, 53)
+    assert 'id="compareBurn"' in page and 'id="flightPath"' in page
+    assert 'id="autopause"' in page and 'id="pip"' in page
     assert "PHYSICS_JS" not in page and "__" not in page.split("<script type=\"module\">")[1][:200]
     c = circular_orbit(550, 53)
     assert abs(c["period_min"] - 95.6) < 0.1 and abs(c["sso_inc_deg"] - 97.6) < 0.05

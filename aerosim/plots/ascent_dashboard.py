@@ -16,7 +16,7 @@ import html
 import json
 from importlib import resources
 
-from aerosim.plots.web import CSS, data_tag, theme_tag, themed
+from aerosim.plots.web import CSS, data_tag, more_links, theme_tag, themed
 
 _CSS = r"""
 body{font-family:var(--font);font-size:14.5px;font-variant-numeric:lining-nums;background:var(--page)}
@@ -27,7 +27,8 @@ main{max-width:1180px;margin:0 auto;padding:34px 24px 64px}
 header{text-align:center;margin:0 0 30px}
 header h1{font-size:25px;font-weight:700;margin:0 0 12px;letter-spacing:.005em}
 header .sub{font-size:17px;margin:0 0 4px}header .meta{font-size:13.5px;color:var(--ink2);margin:0}
-header .meta a{color:var(--ink2)}
+header .more{font-size:13.5px;color:var(--ink2);margin:4px 0 0}
+header .meta a,header .more a{color:var(--ink2)}
 .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,470px),1fr));gap:0 48px;align-items:start}
 .pair>*{min-width:0}
 h2{font-size:19px;font-weight:700;margin:14px 0 14px}
@@ -389,13 +390,14 @@ def _grouped_head(first: str, models, cols: list[str]) -> str:
 
 
 def ascent_dashboard_html(data: dict, *, nav: str = "", subtitle: str = "", report_href: str | None = None,
-                          fairing_heat_flux: float = 1135.0) -> str:
-    """The dashboard page for ``ascent_dataset`` output (see ``aerosim.plots.ascent_data``)."""
+                          fairing_heat_flux: float = 1135.0, links=()) -> str:
+    """The dashboard page for ``ascent_dataset`` output (see ``aerosim.plots.ascent_data``);
+    ``links``: (name, href) pairs to other pages about the same flight."""
     models = data["models"]
     sty = ["solid", "dashed", "dotted", "dash-dotted"]
     key = " and ".join(f'{html.escape(m["name"]).lower()} ({sty[i]})' for i, m in enumerate(models))
-    links = [f'<a href="{html.escape(report_href)}">PDF report</a>'] if report_href else []
-    links.append('<a href="#" id="json">flight data (JSON)</a>')
+    files = [f'<a href="{html.escape(report_href)}">PDF report</a>'] if report_href else []
+    files.append('<a href="#" id="json">flight data (JSON)</a>')
     ref = models[0]["summary"]
 
     def fig(n, subs, cap):
@@ -417,7 +419,7 @@ def ascent_dashboard_html(data: dict, *, nav: str = "", subtitle: str = "", repo
     body = f"""<main>
 <header><h1>{html.escape(data.get("title") or "Ascent flight data")}</h1>
 <p class="sub">{html.escape(subtitle or data.get("target", ""))}</p>
-<p class="meta">Models: {key} · {" · ".join(links)}</p></header>
+<p class="meta">Models: {key} · {" · ".join(files)}</p>{more_links(links)}</header>
 <h2><span class="n">1</span>Summary</h2>
 <div class="pair">{t1}<div>{t3}</div></div>
 {t2}

@@ -2,6 +2,7 @@
 
     python scripts/build_site.py            # -> docs/site/index.html (about 15 minutes)
     python scripts/build_site.py --reuse    # reuse cached engines data (about 2 minutes)
+    python scripts/build_site.py --viewers  # only the ascent and satellite viewers
 
 Pages: Rocket ascent (Rockot, Strela, Dnepr, LM-2C and Start-1 on a globe), satellite orbit (live J2
 propagation on a globe), booster landing, F-16 flight, hybrid sounding rocket
@@ -56,7 +57,7 @@ LAUNCHERS = [
 ]
 
 
-def ascent():
+def ascent(*, details=True):
     """Rocket ascent: Rockot (calibrated and first-principles) and the four other launchers,
     one vehicle at a time on the globe, with each guide's waypoints on the charts."""
     from aerosim.missions.slv import manuals as sa
@@ -65,10 +66,12 @@ def ascent():
     from aerosim.plots.replay import _event_label, ascent_html
     _c, veh_cal, f = ra.load()
     _c, veh_fp, f_fp = fp.load()
-    res = {"Calibrated to the guide": ra.fly(veh_cal, f), "First principles": fp.fly(veh_fp, f_fp)}
+    # first principles comes first here and on the two Rockot pages, so each model keeps its colour
+    res = {"First principles": fp.fly(veh_fp, f_fp), "Calibrated to the guide": ra.fly(veh_cal, f)}
     vehicles = [{"key": "rockot", "name": "Rockot", "title": "Rockot / Breeze-KM ascent from Plesetsk",
-                 "subtitle": "650 km circular, 86.6°  ·  calibrated and first-principles models",
-                 "site": (f["latitude"], f["longitude"]), "results": res,
+                 "subtitle": "To a 650 km circular orbit at 86.6°", "place": "Plesetsk",
+                 "links": [("flight data", "rockot-data.html"), ("6-DOF close-up", "rockot-closeup.html")],
+                 "site": (f["latitude"], f["longitude"]), "results": res, "target_km": 650,
                  "guide": [(_event_label(k), g["time"], g["altitude"], g["speed"])
                            for k, g in ra.GUIDE.items() if isinstance(g, dict) and "time" in g]}]
     for key, name, title, sub in LAUNCHERS:
@@ -77,12 +80,15 @@ def ascent():
         r = sa.fly(veh, fl)
         log(f"{name}: final orbit {r.final_orbit.perigee_alt / 1e3:.0f} x {r.final_orbit.apogee_alt / 1e3:.0f} km")
         vehicles.append({"key": key.replace("_", "-"), "name": name, "title": title, "subtitle": sub,
+                         "place": title.rsplit(" from ", 1)[1],
                          "site": (fl["latitude"], fl["longitude"]), "results": {model: r},
+                         "target_km": {"strela": 1000, "dnepr": 300, "long_march_2c": 630, "start1": 481}[key],
                          "guide": [(lab, g["time"], g["altitude"], g["speed"]) for _e, lab, g in sa.GUIDES[key]]})
     write("ascent.html", ascent_html(vehicles, nav=nav(site.PAGES, "ascent.html")))
-    rockot_data({"First principles": (res["First principles"], veh_fp),
-                 "Calibrated to the guide": (res["Calibrated to the guide"], veh_cal)}, f)
-    rockot_closeup(res["First principles"], veh_fp)
+    if details:
+        rockot_data({"First principles": (res["First principles"], veh_fp),
+                     "Calibrated to the guide": (res["Calibrated to the guide"], veh_cal)}, f)
+        rockot_closeup(res["First principles"], veh_fp)
     return res["First principles"], vehicles
 
 
@@ -93,7 +99,8 @@ def rockot_data(models, f):
     data = dataset(models, f)
     write("rockot-data.html", ascent_dashboard_html(
         data, nav=nav(site.PAGES, "rockot-data.html"), subtitle="From Plesetsk to a 650 km circular orbit at 86.6°",
-        report_href="../reports/rockot/Rockot_Ascent_Report.pdf", fairing_heat_flux=data["fairing_heat_flux"]))
+        report_href="../reports/rockot/Rockot_Ascent_Report.pdf", fairing_heat_flux=data["fairing_heat_flux"],
+        links=[("ascent to orbit", "ascent.html"), ("6-DOF close-up", "rockot-closeup.html")]))
 
 
 def rockot_closeup(res, veh):
@@ -116,7 +123,8 @@ def rockot_closeup(res, veh):
         res6, veh, title="Rockot through the atmosphere",
         subtitle=(f"First-principles Rockot / Breeze-KM from Plesetsk in 6-DOF, through a "
                   f"{wind.peak:.0f} m/s westerly jet stream at {wind.peak_altitude / 1e3:.1f} km"),
-        nav=nav(site.PAGES, "rockot-closeup.html"), t_end=t_end, layout=ROCKOT_LAYOUT))
+        nav=nav(site.PAGES, "rockot-closeup.html"), t_end=t_end, layout=ROCKOT_LAYOUT,
+        links=[("ascent to orbit", "ascent.html"), ("flight data", "rockot-data.html")]))
 
 
 def orbit(alt_km=550.0, inc_deg=53.0) -> dict:
@@ -186,7 +194,7 @@ def f16():
                {"k": "hdg", "label": "heading, deg", "d": 1}, {"k": "pwr", "label": "power, %", "d": 0},
                {"k": "F", "label": "thrust, kN", "d": 1}, {"k": "mass", "label": "mass, t", "d": 3}],
         charts=[{"k": "alt", "label": "Altitude (m)"}, {"k": "mach", "label": "Mach"}],
-        body="aircraft", vehicle={"length": 15.0, "diameter": 1.2},
+        body="aircraft", vehicle={"length": 15.06, "diameter": 1.2},
         subtitle=(f"JSBSim airframe on an AeroSim turbojet deck  ·  autopilot to {tgt['altitude']:.0f} m, "
                   f"Mach {tgt['mach']}, heading {tgt['heading']}°"),
         rates=(2, 5, 10, 30), rate=10, current="f16.html", exag=5, phase0="Climbing turn"))
@@ -527,7 +535,12 @@ def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("--reuse", action="store_true", help="reuse cached engines and turbojet data (no pyCycle runs)")
+    ap.add_argument("--viewers", action="store_true", help="only rebuild ascent.html and orbit.html")
     args = ap.parse_args(argv)
+    if args.viewers:
+        ascent(details=False)
+        orbit()
+        return
     first, vehicles = ascent()
     land = landing()
     orb = orbit()

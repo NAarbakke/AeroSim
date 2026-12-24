@@ -288,6 +288,14 @@ def nav(pages: list[tuple[str, str]], current: str) -> str:
     return f'<nav class="top"><b>AeroSim</b>{links}{switch}</nav>'
 
 
+def more_links(links) -> str:
+    """One line of links, (name, href) pairs, to the other pages about the same flight."""
+    if not links:
+        return ""
+    return ('<p class="more">More on this flight: '
+            + " · ".join(f'<a href="{html.escape(h)}">{html.escape(n)}</a>' for n, h in links) + "</p>")
+
+
 def _finite(o):
     """JSON has no NaN / Infinity: non-finite numbers become null (a gap in a chart)."""
     if isinstance(o, float):
